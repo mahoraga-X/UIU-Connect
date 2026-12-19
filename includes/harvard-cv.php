@@ -3,39 +3,81 @@ declare(strict_types=1);
 
 /** Load all portfolio and CV sections for a given user ID. */
 function load_portfolio_data(int $userId): ?array {
-    $uStmt = db()->prepare("SELECT id, name, email, role, status, COALESCE(connections_visibility, 'connected_people') AS connections_visibility, created_at FROM users WHERE id = ? LIMIT 1");
-    $uStmt->execute([$userId]);
-    $user = $uStmt->fetch();
-    if (!$user) {
+    $stmt = db()->prepare(
+        "SELECT
+            u.id, u.name, u.email, u.role, u.status,
+            COALESCE(u.connections_visibility, 'connected_people') AS connections_visibility,
+            u.created_at,
+            CASE u.role
+                WHEN 'student' THEN (SELECT row_to_json(sp) FROM student_profiles sp WHERE sp.user_id = u.id LIMIT 1)
+                WHEN 'alumni'  THEN (SELECT row_to_json(ap) FROM alumni_profiles ap WHERE ap.user_id = u.id LIMIT 1)
+                WHEN 'faculty' THEN (SELECT row_to_json(fp) FROM faculty_profiles fp WHERE fp.user_id = u.id LIMIT 1)
+                ELSE NULL
+            END AS profile_json,
+            COALESCE((SELECT json_agg(skill ORDER BY skill) FROM user_skills WHERE user_id = u.id), '[]'::json) AS skills_json,
+            COALESCE((SELECT json_agg(interest ORDER BY interest) FROM user_interests WHERE user_id = u.id), '[]'::json) AS interests_json,
+            COALESCE((SELECT json_agg(t ORDER BY t.id DESC) FROM (SELECT id, institution, program, year, details FROM profile_education WHERE user_id = u.id ORDER BY id DESC) t), '[]'::json) AS education_json,
+            COALESCE((SELECT json_agg(t ORDER BY t.id DESC) FROM (SELECT id, title, organization, description FROM profile_experience WHERE user_id = u.id ORDER BY id DESC) t), '[]'::json) AS experience_json,
+            COALESCE((SELECT json_agg(t ORDER BY t.id DESC) FROM (SELECT id, title, description, url FROM profile_projects WHERE user_id = u.id ORDER BY id DESC) t), '[]'::json) AS projects_json,
+            COALESCE((SELECT json_agg(t ORDER BY t.id DESC) FROM (SELECT id, title, description FROM profile_achievements WHERE user_id = u.id ORDER BY id DESC) t), '[]'::json) AS achievements_json,
+            (SELECT COUNT(*) FROM connections WHERE (user_low_id = u.id OR user_high_id = u.id) AND status = 'accepted') AS connections_count,
+            (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND status = 'published') AS posts_count,
+            COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
+                SELECT p.id, p.content, p.image_path, p.post_type, p.created_at,
+                       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
+                       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'visible') AS comment_count
+                FROM posts p
+                WHERE p.user_id = u.id AND p.status = 'published'
+                ORDER BY p.created_at DESC LIMIT 30
+            ) t), '[]'::json) AS activity_json,
+            COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
+                SELECT p.id, p.title, p.category, p.description, p.skills_needed, p.team_size, p.status, p.created_at,
+                       (SELECT COUNT(*) FROM project_members pm WHERE pm.project_id = p.id) AS members
+                FROM projects p
+                WHERE p.owner_user_id = u.id
+                   OR EXISTS(SELECT 1 FROM project_members pm2 WHERE pm2.project_id = p.id AND pm2.user_id = u.id)
+                ORDER BY p.created_at DESC LIMIT 20
+            ) t), '[]'::json) AS campus_projects_json,
+            COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
+                SELECT id, title, area, organization, description, objectives, required_skills, duration, status, created_at
+                FROM research_opportunities
+                WHERE owner_user_id = u.id
+                ORDER BY created_at DESC LIMIT 20
+            ) t), '[]'::json) AS research_json,
+            CASE WHEN u.role = 'student' THEN
+                COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
+                    SELECT l.created_at, du.name, du.role
+                    FROM cv_download_logs l
+                    JOIN users du ON du.id = l.downloaded_by
+                    WHERE l.student_user_id = u.id
+                    ORDER BY l.created_at DESC LIMIT 8
+                ) t), '[]'::json)
+            ELSE '[]'::json END AS cv_logs_json
+         FROM users u
+         WHERE u.id = ?
+         LIMIT 1"
+    );
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch();
+    if (!$row) {
         return null;
     }
 
-    $tableMap = [
-        'student' => 'student_profiles',
-        'alumni' => 'alumni_profiles',
-        'faculty' => 'faculty_profiles',
+    $user = [
+        'id' => $row['id'],
+        'name' => $row['name'],
+        'email' => $row['email'],
+        'role' => $row['role'],
+        'status' => $row['status'],
+        'connections_visibility' => $row['connections_visibility'],
+        'created_at' => $row['created_at'],
     ];
-    $profile = [];
-    if (isset($tableMap[$user['role']])) {
-        $pStmt = db()->prepare("SELECT * FROM {$tableMap[$user['role']]} WHERE user_id = ? LIMIT 1");
-        $pStmt->execute([$userId]);
-        $profile = $pStmt->fetch() ?: [];
-    }
-
-    $skills = db()->prepare('SELECT skill FROM user_skills WHERE user_id = ? ORDER BY skill');
-    $skills->execute([$userId]);
-    $skillList = $skills->fetchAll(PDO::FETCH_COLUMN);
-
-    $interests = db()->prepare('SELECT interest FROM user_interests WHERE user_id = ? ORDER BY interest');
-    $interests->execute([$userId]);
-    $interestList = $interests->fetchAll(PDO::FETCH_COLUMN);
-
-    $edu = db()->prepare('SELECT id, institution, program, year, details FROM profile_education WHERE user_id = ? ORDER BY id DESC');
-    $edu->execute([$userId]);
-    $education = $edu->fetchAll();
+    $decode = static fn (mixed $v): array => is_string($v) && $v !== '' ? (json_decode($v, true) ?: []) : [];
+    $profile = $decode($row['profile_json']);
+    $education = $decode($row['education_json']);
     usort($education, static function (array $a, array $b): int {
-        $score = static function (array $row): int {
-            $yr = strtolower(trim((string)($row['year'] ?? '')));
+        $score = static function (array $r): int {
+            $yr = strtolower(trim((string)($r['year'] ?? '')));
             if ($yr !== '' && (str_contains($yr, 'present') || str_contains($yr, 'expected') || str_contains($yr, 'current'))) {
                 return 9999;
             }
@@ -48,77 +90,21 @@ function load_portfolio_data(int $userId): ?array {
         return $cmp !== 0 ? $cmp : ((int)$b['id'] <=> (int)$a['id']);
     });
 
-    $exp = db()->prepare('SELECT id, title, organization, description FROM profile_experience WHERE user_id = ? ORDER BY id DESC');
-    $exp->execute([$userId]);
-    $experience = $exp->fetchAll();
-
-    $proj = db()->prepare('SELECT id, title, description, url FROM profile_projects WHERE user_id = ? ORDER BY id DESC');
-    $proj->execute([$userId]);
-    $projects = $proj->fetchAll();
-
-    $ach = db()->prepare('SELECT id, title, description FROM profile_achievements WHERE user_id = ? ORDER BY id DESC');
-    $ach->execute([$userId]);
-    $achievements = $ach->fetchAll();
-
-    $connStmt = db()->prepare("SELECT COUNT(*) FROM connections WHERE (user_low_id = ? OR user_high_id = ?) AND status = 'accepted'");
-    $connStmt->execute([$userId, $userId]);
-    $connectionsCount = (int)$connStmt->fetchColumn();
-
-    $postStmt = db()->prepare("SELECT COUNT(*) FROM posts WHERE user_id = ? AND status = 'published'");
-    $postStmt->execute([$userId]);
-    $postsCount = (int)$postStmt->fetchColumn();
-
-    $actStmt = db()->prepare("SELECT p.id, p.content, p.image_path, p.post_type, p.created_at,
-            (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
-            (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'visible') AS comment_count
-        FROM posts p
-        WHERE p.user_id = ? AND p.status = 'published'
-        ORDER BY p.created_at DESC LIMIT 30");
-    $actStmt->execute([$userId]);
-    $activityPosts = $actStmt->fetchAll();
-
-    $campusProjStmt = db()->prepare("SELECT p.id, p.title, p.category, p.description, p.skills_needed, p.team_size, p.status, p.created_at,
-            (SELECT COUNT(*) FROM project_members pm WHERE pm.project_id = p.id) AS members
-        FROM projects p
-        WHERE p.owner_user_id = ?
-           OR EXISTS(SELECT 1 FROM project_members pm2 WHERE pm2.project_id = p.id AND pm2.user_id = ?)
-        ORDER BY p.created_at DESC LIMIT 20");
-    $campusProjStmt->execute([$userId, $userId]);
-    $campusProjects = $campusProjStmt->fetchAll();
-
-    $resStmt = db()->prepare("SELECT id, title, area, organization, description, objectives, required_skills, duration, status, created_at
-        FROM research_opportunities
-        WHERE owner_user_id = ?
-        ORDER BY created_at DESC LIMIT 20");
-    $resStmt->execute([$userId]);
-    $researchItems = $resStmt->fetchAll();
-
-    $cvLogs = [];
-    if ($user['role'] === 'student') {
-        $logStmt = db()->prepare("SELECT l.created_at, u.name, u.role
-            FROM cv_download_logs l
-            JOIN users u ON u.id = l.downloaded_by
-            WHERE l.student_user_id = ?
-            ORDER BY l.created_at DESC LIMIT 8");
-        $logStmt->execute([$userId]);
-        $cvLogs = $logStmt->fetchAll();
-    }
-
     return [
         'user' => $user,
         'profile' => $profile,
-        'skills' => $skillList,
-        'interests' => $interestList,
+        'skills' => $decode($row['skills_json']),
+        'interests' => $decode($row['interests_json']),
         'education' => $education,
-        'experience' => $experience,
-        'projects' => $projects,
-        'campus_projects' => $campusProjects,
-        'research_items' => $researchItems,
-        'achievements' => $achievements,
-        'activity_posts' => $activityPosts,
-        'cv_logs' => $cvLogs,
-        'connections_count' => $connectionsCount,
-        'posts_count' => $postsCount,
+        'experience' => $decode($row['experience_json']),
+        'projects' => $decode($row['projects_json']),
+        'campus_projects' => $decode($row['campus_projects_json']),
+        'research_items' => $decode($row['research_json']),
+        'achievements' => $decode($row['achievements_json']),
+        'activity_posts' => $decode($row['activity_json']),
+        'cv_logs' => $decode($row['cv_logs_json']),
+        'connections_count' => (int)$row['connections_count'],
+        'posts_count' => (int)$row['posts_count'],
     ];
 }
 

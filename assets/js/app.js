@@ -708,14 +708,21 @@ if (pageSkeleton) {
     } catch (_) {}
   });
 
-  document.querySelectorAll('form').forEach((form) => {
-    form.addEventListener('submit', () => {
-      if (form.id === 'wa-send-form') return;
-      if (form.target && form.target !== '_self') return;
-      const action = form.getAttribute('action') || '';
-      if (action.includes('format=pdf')) return;
-      showPageSkeleton();
-    });
+  document.addEventListener('submit', (e) => {
+    if (e.defaultPrevented) return;
+    const form = e.target;
+    if (!form || form.tagName !== 'FORM') return;
+    if (
+      form.id === 'wa-send-form'
+      || form.classList.contains('js-live-conn-form')
+      || form.classList.contains('js-confirm-action')
+    ) {
+      return;
+    }
+    if (form.target && form.target !== '_self') return;
+    const action = form.getAttribute('action') || '';
+    if (action.includes('format=pdf')) return;
+    showPageSkeleton();
   });
 }
 

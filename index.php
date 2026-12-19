@@ -7,7 +7,11 @@ $valid = ['home', 'login', 'register', 'logout', 'verify', 'feed', 'network', 'c
 if (!in_array($page, $valid, true)) {
     $page = 'home';
 }
-$user = current_user();
+$markConvId = ($page === 'messages' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') ? (int)($_GET['conversation_id'] ?? 0) : 0;
+$shellData = current_user_shell($markConvId);
+$user = $shellData['user'];
+$unreadNotifCount = $shellData['unread_notifs'];
+$convCount = $shellData['unread_msgs'];
 
 if ($page === 'cv' && (isset($_GET['id']) || ($_GET['format'] ?? '') === 'pdf')) {
     require __DIR__ . '/includes/cv-download.php';
@@ -324,33 +328,6 @@ function handle_action(string $p): void {
     }
 }
 
-$unreadNotifCount = 0;
-$convCount = 0;
-if ($user) {
-    try {
-        $uidNow = (int)$user['id'];
-        if ($page === 'messages') {
-            $openCid = (int)($_GET['conversation_id'] ?? 0);
-            if ($openCid > 0) {
-                $permQ = db()->prepare("SELECT 1 FROM conversations c WHERE c.id=? AND (EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id=c.id AND cp.user_id=?) OR EXISTS(SELECT 1 FROM club_representatives cr WHERE cr.club_id=c.club_id AND cr.user_id=? AND cr.role IN ('primary_admin','officer')))");
-                $permQ->execute([$openCid, $uidNow, $uidNow]);
-                if ($permQ->fetchColumn()) {
-                    db()->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP')
-                        ->execute([$openCid, $uidNow]);
-                }
-            }
-        }
-        $nStmt = db()->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND status = 'unread'");
-        $nStmt->execute([$uidNow]);
-        $unreadNotifCount = (int)$nStmt->fetchColumn();
-
-        $convCount = unread_messages_count($uidNow);
-    } catch (Throwable $e) {
-        $unreadNotifCount = 0;
-        $convCount = 0;
-    }
-}
-
 $isCollabActive = in_array($page, ['collaboration', 'research', 'projects'], true);
 $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
 ?><!doctype html>
@@ -382,7 +359,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=29">
+  <link rel="stylesheet" href="assets/css/app.css?v=30">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">

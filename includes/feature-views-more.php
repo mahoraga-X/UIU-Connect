@@ -775,14 +775,18 @@ function feature_view_more(string $p, ?array $u): bool {
     // CLUBS & COMMUNITIES
     // -------------------------------------------------------------------------
     if ($p === 'clubs') {
-        $rows = db()->query("SELECT c.*, u.name AS owner,
-                (SELECT COUNT(*) FROM club_members cm WHERE cm.club_id = c.id) AS member_count
+        $clubQ = db()->prepare("SELECT c.*, u.name AS owner,
+                (SELECT COUNT(*) FROM club_members cm WHERE cm.club_id = c.id) AS member_count,
+                EXISTS(SELECT 1 FROM club_members cm2 WHERE cm2.club_id = c.id AND cm2.user_id = ?) AS is_member,
+                (SELECT cr2.role FROM club_representatives cr2 WHERE cr2.club_id = c.id AND cr2.user_id = ? LIMIT 1) AS rep_role
             FROM club_profiles c
             JOIN users u ON u.id = c.created_by_user_id
             WHERE c.status = 'active'
-               OR c.created_by_user_id = $uid
-               OR EXISTS(SELECT 1 FROM club_representatives cr WHERE cr.club_id = c.id AND cr.user_id = $uid)
-            ORDER BY c.name")->fetchAll();
+               OR c.created_by_user_id = ?
+               OR EXISTS(SELECT 1 FROM club_representatives cr WHERE cr.club_id = c.id AND cr.user_id = ?)
+            ORDER BY c.name");
+        $clubQ->execute([$uid, $uid, $uid, $uid]);
+        $rows = $clubQ->fetchAll();
         ?>
         <section class="page-head">
           <div>
@@ -818,13 +822,8 @@ function feature_view_more(string $p, ?array $u): bool {
         <?php else: ?>
           <div class="card-grid">
             <?php foreach ($rows as $r):
-                $memberQ = db()->prepare('SELECT 1 FROM club_members WHERE club_id=? AND user_id=?');
-                $memberQ->execute([$r['id'], $uid]);
-                $isMember = (bool)$memberQ->fetch();
-
-                $roleQ = db()->prepare('SELECT role FROM club_representatives WHERE club_id=? AND user_id=?');
-                $roleQ->execute([$r['id'], $uid]);
-                $repRole = $roleQ->fetchColumn();
+                $isMember = filter_var($r['is_member'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                $repRole = $r['rep_role'] ?? null;
                 ?>
               <article class="panel opportunity">
                 <div class="opportunity-head">

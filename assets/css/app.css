@@ -3252,7 +3252,13 @@ html[data-theme="light"] .wa-empty-card {
   }
   .top-divider { display: none; }
   .shell { width: calc(100% - 20px); }
-  .panel { padding: 16px; margin-bottom: 14px; }
+  .panel {
+    padding: 16px;
+    margin-bottom: 14px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--surface-solid);
+  }
   .page-head { padding: 14px 0 10px; gap: 10px; }
   .form-grid { grid-template-columns: 1fr; }
   .up-topbar { padding: 0 16px; }

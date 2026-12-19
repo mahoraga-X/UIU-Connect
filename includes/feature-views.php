@@ -17,20 +17,21 @@ function feature_view(string $p, ?array $u): bool {
             $filterType = 'all';
         }
 
-        $roleTable = ['student' => 'student_profiles', 'alumni' => 'alumni_profiles', 'faculty' => 'faculty_profiles'][$u['role']] ?? null;
-        $myProfile = [];
-        if ($roleTable) {
-            $pq = db()->prepare("SELECT * FROM $roleTable WHERE user_id = ?");
-            $pq->execute([$uid]);
-            $myProfile = $pq->fetch() ?: [];
-        }
-        $connQ = db()->prepare("SELECT COUNT(*) FROM connections WHERE (user_low_id=? OR user_high_id=?) AND status='accepted'");
-        $connQ->execute([$uid, $uid]);
-        $myConnections = (int)$connQ->fetchColumn();
-
-        $myPostsQ = db()->prepare("SELECT COUNT(*) FROM posts WHERE user_id=? AND status='published'");
-        $myPostsQ->execute([$uid]);
-        $myPosts = (int)$myPostsQ->fetchColumn();
+        $railQ = db()->prepare("SELECT
+                COALESCE(sp.department, ap.department, fp.department) AS department,
+                sp.cv_path,
+                (SELECT COUNT(*) FROM connections WHERE (user_low_id = u.id OR user_high_id = u.id) AND status = 'accepted') AS my_connections,
+                (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND status = 'published') AS my_posts
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            LEFT JOIN alumni_profiles ap ON ap.user_id = u.id
+            LEFT JOIN faculty_profiles fp ON fp.user_id = u.id
+            WHERE u.id = ? LIMIT 1");
+        $railQ->execute([$uid]);
+        $railRow = $railQ->fetch() ?: [];
+        $myProfile = ['department' => $railRow['department'] ?? null, 'cv_path' => $railRow['cv_path'] ?? null];
+        $myConnections = (int)($railRow['my_connections'] ?? 0);
+        $myPosts = (int)($railRow['my_posts'] ?? 0);
 
         $sql = "SELECT p.*, u.name, u.role,
                     COALESCE(sp.department, ap.department, fp.department) AS department,
@@ -55,21 +56,43 @@ function feature_view(string $p, ?array $u): bool {
         $st->execute($params);
         $rows = $st->fetchAll();
 
-        $notices = db()->query("SELECT id, title, category, published_at FROM university_notices WHERE published_at IS NOT NULL AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) ORDER BY pinned DESC, published_at DESC LIMIT 3")->fetchAll();
-        $suggestedQ = db()->prepare("SELECT u.id, u.name, u.role, COALESCE(sp.department, ap.department, fp.department) AS department
-            FROM users u
-            LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            LEFT JOIN alumni_profiles ap ON ap.user_id = u.id
-            LEFT JOIN faculty_profiles fp ON fp.user_id = u.id
-            LEFT JOIN connections c ON c.user_low_id = LEAST(CAST(? AS BIGINT), u.id) AND c.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
-            WHERE u.id <> ? AND u.status = 'active'
-              AND (c.id IS NULL OR c.status IN ('cancelled', 'rejected'))
-              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
-            ORDER BY u.id DESC LIMIT 4");
-        $suggestedQ->execute([$uid, $uid, $uid, $uid, $uid]);
-        $suggested = $suggestedQ->fetchAll();
+        $commentsByPost = [];
+        if ($rows) {
+            $postIds = array_values(array_unique(array_map(static fn (array $row): int => (int)$row['id'], $rows)));
+            $inList = implode(',', array_fill(0, count($postIds), '?'));
+            $cmQ = db()->prepare("SELECT post_id, content, created_at, commenter_id, name FROM (
+                    SELECT c.post_id, c.id, c.content, c.created_at, u.id AS commenter_id, u.name,
+                           ROW_NUMBER() OVER (PARTITION BY c.post_id ORDER BY c.id DESC) AS rn
+                    FROM post_comments c
+                    JOIN users u ON u.id = c.user_id
+                    WHERE c.post_id IN ($inList) AND c.status = 'visible'
+                ) sub WHERE rn <= 4 ORDER BY id ASC");
+            $cmQ->execute($postIds);
+            foreach ($cmQ->fetchAll() as $cm) {
+                $commentsByPost[(int)$cm['post_id']][] = $cm;
+            }
+        }
 
-        $openJobs = db()->query("SELECT id, title, organization, work_mode FROM jobs WHERE status = 'open' ORDER BY created_at DESC LIMIT 3")->fetchAll();
+        $sideQ = db()->prepare("SELECT
+                COALESCE((SELECT json_agg(t ORDER BY t.pinned DESC, t.published_at DESC) FROM (SELECT id, title, category, published_at, pinned FROM university_notices WHERE published_at IS NOT NULL AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) ORDER BY pinned DESC, published_at DESC LIMIT 3) t), '[]'::json) AS notices_json,
+                COALESCE((SELECT json_agg(t ORDER BY t.id DESC) FROM (
+                    SELECT u.id, u.name, u.role, COALESCE(sp.department, ap.department, fp.department) AS department
+                    FROM users u
+                    LEFT JOIN student_profiles sp ON sp.user_id = u.id
+                    LEFT JOIN alumni_profiles ap ON ap.user_id = u.id
+                    LEFT JOIN faculty_profiles fp ON fp.user_id = u.id
+                    LEFT JOIN connections c ON c.user_low_id = LEAST(CAST(? AS BIGINT), u.id) AND c.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
+                    WHERE u.id <> ? AND u.status = 'active'
+                      AND (c.id IS NULL OR c.status IN ('cancelled', 'rejected'))
+                      AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                    ORDER BY u.id DESC LIMIT 4
+                ) t), '[]'::json) AS suggested_json,
+                COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (SELECT id, title, organization, work_mode, created_at FROM jobs WHERE status = 'open' ORDER BY created_at DESC LIMIT 3) t), '[]'::json) AS jobs_json");
+        $sideQ->execute([$uid, $uid, $uid, $uid, $uid]);
+        $sideRow = $sideQ->fetch() ?: [];
+        $notices = json_decode((string)($sideRow['notices_json'] ?? '[]'), true) ?: [];
+        $suggested = json_decode((string)($sideRow['suggested_json'] ?? '[]'), true) ?: [];
+        $openJobs = json_decode((string)($sideRow['jobs_json'] ?? '[]'), true) ?: [];
         $typeLabels = [
             'all' => 'All updates',
             'general' => 'General',
@@ -234,13 +257,11 @@ function feature_view(string $p, ?array $u): bool {
                 </div>
 
                 <?php
-                $c = db()->prepare("SELECT c.content, c.created_at, u.id AS commenter_id, u.name FROM post_comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? AND c.status = 'visible' ORDER BY c.id DESC LIMIT 4");
-                $c->execute([$r['id']]);
-                $comments = $c->fetchAll();
+                $comments = $commentsByPost[(int)$r['id']] ?? [];
                 ?>
                 <?php if ($comments): ?>
                   <div class="comment-list">
-                    <?php foreach (array_reverse($comments) as $com): ?>
+                    <?php foreach ($comments as $com): ?>
                       <div class="comment-item">
                         <span class="avatar sm"><?= e(mb_strtoupper(mb_substr($com['name'], 0, 1))) ?></span>
                         <div class="comment-item-body">
@@ -434,9 +455,27 @@ function feature_view(string $p, ?array $u): bool {
         </div>
 
         <?php
-        require_once __DIR__ . '/connection-service.php';
-        $liveNetSnap = conn_live_snapshot($uid, 0, false);
-        $incomingReqs = $liveNetSnap['pending_incoming'] ?? [];
+        $incomingReqs = [];
+        if ($search === '' && $roleFilter === 'all' && count($people) < 100) {
+            foreach ($people as $pr) {
+                if (!$pr['blocked'] && $pr['connection_status'] === 'pending' && (int)$pr['requester_id'] !== $uid) {
+                    $incomingReqs[] = [
+                        'connection_id' => (int)$pr['connection_id'],
+                        'requester_id' => (int)$pr['id'],
+                        'requester_name' => (string)$pr['name'],
+                        'requester_role' => (string)$pr['role'],
+                        'initial' => mb_strtoupper(mb_substr((string)$pr['name'], 0, 1)),
+                        'subtitle' => (string)($pr['program'] ?? $pr['current_role'] ?? $pr['designation'] ?? ''),
+                        'department' => (string)($pr['department'] ?? $pr['alumni_department'] ?? $pr['faculty_department'] ?? 'UIU'),
+                        'profile_url' => 'index.php?page=profile&id=' . (int)$pr['id'],
+                    ];
+                }
+            }
+        } else {
+            require_once __DIR__ . '/connection-service.php';
+            $liveNetSnap = conn_live_snapshot($uid, 0, false);
+            $incomingReqs = $liveNetSnap['pending_incoming'] ?? [];
+        }
         ?>
         <section id="network-incoming-wrap" class="panel net-incoming-panel" data-csrf="<?= e($_SESSION['csrf_token'] ?? '') ?>" <?= $incomingReqs ? '' : 'hidden' ?>>
           <div class="net-incoming-head">
