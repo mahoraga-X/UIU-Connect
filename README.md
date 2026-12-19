@@ -45,7 +45,7 @@ University Network/
 |   `-- notifications.php         # Notification feed, unread counts & preferences API
 |-- assets/
 |   |-- css/app.css               # Responsive dark/light/system UI styles
-|   |-- img/uiu-connect-logo.png  # Application brand icon
+|   |-- img/uiu-connect-logo.svg  # Application brand vector icon
 |   `-- js/app.js                 # Navigation skeleton, live sync, modals & UI interactions
 |-- config/
 |   |-- config.example.php        # Template database and app configuration
