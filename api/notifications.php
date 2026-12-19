@@ -281,6 +281,7 @@ try {
     json_out(true, 'OK', [
         'notifications' => $items,
         'unread_count' => $unreadCount,
+        'unread_messages_count' => unread_messages_count($uid),
         'prefs' => notification_prefs($uid),
     ]);
 } catch (Throwable $e) {

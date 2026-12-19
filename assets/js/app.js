@@ -545,6 +545,9 @@ if (waShell) {
         if (Array.isArray(j.data.messages)) {
           j.data.messages.forEach(appendBubble);
         }
+        if (typeof window.syncUnreadMessagesUI === 'function' && typeof j.data.unread_total === 'number') {
+          window.syncUnreadMessagesUI(j.data.unread_total);
+        }
       } catch (_) {}
     };
     setInterval(pollMessages, 3500);
@@ -717,6 +720,19 @@ if (pageSkeleton) {
 }
 
 // Facebook-style Notification Dropdown Panel (AJAX fetch, groups, mark-read, 3-dot settings)
+window.syncUnreadMessagesUI = (count) => {
+  const n = Math.max(0, Number(count) || 0);
+  const badge = document.getElementById('msg-badge');
+  const link = document.getElementById('nav-msg-link');
+  if (badge) {
+    badge.hidden = n === 0;
+    badge.textContent = n > 99 ? '99+' : String(n);
+  }
+  if (link) {
+    link.setAttribute('aria-label', n > 0 ? `Messages (${n} unread)` : 'Messages');
+  }
+};
+
 const notifDropdown = document.getElementById('notif-dropdown');
 const notifBellBtn = document.getElementById('notif-bell-btn');
 const notifPanel = document.getElementById('notif-panel');
@@ -933,6 +949,9 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
       if (json && json.success && json.data) {
         loadedItems = Array.isArray(json.data.notifications) ? json.data.notifications : [];
         syncUnreadUI(json.data.unread_count);
+        if (typeof json.data.unread_messages_count === 'number') {
+          window.syncUnreadMessagesUI(json.data.unread_messages_count);
+        }
         syncPrefsUI(json.data.prefs);
         if (!notifPanel.hidden) {
           renderItems();

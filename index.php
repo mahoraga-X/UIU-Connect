@@ -328,13 +328,23 @@ $unreadNotifCount = 0;
 $convCount = 0;
 if ($user) {
     try {
+        $uidNow = (int)$user['id'];
+        if ($page === 'messages') {
+            $openCid = (int)($_GET['conversation_id'] ?? 0);
+            if ($openCid > 0) {
+                $permQ = db()->prepare("SELECT 1 FROM conversations c WHERE c.id=? AND (EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id=c.id AND cp.user_id=?) OR EXISTS(SELECT 1 FROM club_representatives cr WHERE cr.club_id=c.club_id AND cr.user_id=? AND cr.role IN ('primary_admin','officer')))");
+                $permQ->execute([$openCid, $uidNow, $uidNow]);
+                if ($permQ->fetchColumn()) {
+                    db()->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP')
+                        ->execute([$openCid, $uidNow]);
+                }
+            }
+        }
         $nStmt = db()->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND status = 'unread'");
-        $nStmt->execute([(int)$user['id']]);
+        $nStmt->execute([$uidNow]);
         $unreadNotifCount = (int)$nStmt->fetchColumn();
 
-        $cStmt = db()->prepare('SELECT COUNT(*) FROM conversation_participants WHERE user_id = ?');
-        $cStmt->execute([(int)$user['id']]);
-        $convCount = (int)$cStmt->fetchColumn();
+        $convCount = unread_messages_count($uidNow);
     } catch (Throwable $e) {
         $unreadNotifCount = 0;
         $convCount = 0;
@@ -372,7 +382,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=27">
+  <link rel="stylesheet" href="assets/css/app.css?v=28">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -624,11 +634,9 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
               </div>
             </section>
           </div>
-          <a href="<?= url('messages') ?>" class="msg-pill msg-icon-btn <?= $page === 'messages' ? 'active lime-glow-active' : '' ?>" title="Messages" aria-label="Messages<?= $convCount > 0 ? ' (' . $convCount . ')' : '' ?>">
+          <a href="<?= url('messages') ?>" id="nav-msg-link" class="msg-pill msg-icon-btn <?= $page === 'messages' ? 'active lime-glow-active' : '' ?>" title="Messages" aria-label="Messages<?= $convCount > 0 ? ' (' . $convCount . ' unread)' : '' ?>">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <?php if ($convCount > 0): ?>
-              <span class="msg-badge"><?= $convCount ?></span>
-            <?php endif; ?>
+            <span id="msg-badge" class="msg-badge" <?= $convCount > 0 ? '' : 'hidden' ?>><?= $convCount > 99 ? '99+' : $convCount ?></span>
           </a>
         </div>
         <span class="top-divider" aria-hidden="true"></span>

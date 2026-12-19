@@ -176,6 +176,7 @@ try {
         'messages' => $msgs,
         'peer_last_read_at' => $peerLastRead,
         'peer_last_read_ts' => $peerReadTs,
+        'unread_total' => unread_messages_count($uid),
     ]);
 } catch (Throwable $e) {
     msg_json(false, 'Could not load messages.', null, 500);
