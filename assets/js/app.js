@@ -1,0 +1,1408 @@
+// 3-Mode Theme Menu (system | light | dark) triggered by compact round button
+const themeDropdown = document.getElementById('theme-dropdown');
+const themeMenuBtn = document.getElementById('theme-menu-btn');
+const themeMenu = document.getElementById('theme-menu');
+const themeChoiceBtns = document.querySelectorAll('[data-theme-choice]');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+const darkMediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const THEME_MODES = ['system', 'light', 'dark'];
+const THEME_LABELS = {
+  system: 'System',
+  light: 'Light mode',
+  dark: 'Dark mode',
+};
+
+function applyThemePref(pref) {
+  const validPref = THEME_MODES.includes(pref) ? pref : 'system';
+  const resolved = validPref === 'dark' || (validPref === 'system' && darkMediaQuery && darkMediaQuery.matches) ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme-pref', validPref);
+  document.documentElement.setAttribute('data-theme', resolved);
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', resolved === 'dark' ? '#0D1113' : '#F7F8FC');
+  }
+  if (themeMenuBtn) {
+    const label = `Theme: ${THEME_LABELS[validPref]} (click to choose)`;
+    themeMenuBtn.title = label;
+    themeMenuBtn.setAttribute('aria-label', label);
+  }
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+    btn.setAttribute('aria-checked', btn.dataset.themeChoice === validPref ? 'true' : 'false');
+  });
+  try {
+    localStorage.setItem('uiu-connect-theme', validPref);
+  } catch (_) {}
+}
+
+document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    applyThemePref(btn.dataset.themeChoice);
+    if (themeMenu) themeMenu.hidden = true;
+    if (themeMenuBtn) themeMenuBtn.setAttribute('aria-expanded', 'false');
+  });
+});
+
+if (darkMediaQuery && darkMediaQuery.addEventListener) {
+  darkMediaQuery.addEventListener('change', () => {
+    const currentPref = document.documentElement.getAttribute('data-theme-pref') || 'system';
+    if (currentPref === 'system') applyThemePref('system');
+  });
+}
+
+applyThemePref(document.documentElement.getAttribute('data-theme-pref') || 'system');
+
+if (themeMenuBtn && themeMenu) {
+  const closeThemeMenu = () => {
+    themeMenu.hidden = true;
+    themeMenuBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  themeMenuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = themeMenu.hidden;
+    themeMenu.hidden = !open;
+    themeMenuBtn.setAttribute('aria-expanded', String(open));
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!themeMenu.hidden && themeDropdown && !themeDropdown.contains(e.target)) {
+      closeThemeMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !themeMenu.hidden) {
+      closeThemeMenu();
+      themeMenuBtn.focus();
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// User Account Menu (View Profile, Settings & Privacy, Help, Report, Display, Logout)
+// ---------------------------------------------------------------------------
+(() => {
+  const wrap = document.getElementById('user-menu-dropdown');
+  const btn = document.getElementById('user-menu-btn');
+  const panel = document.getElementById('user-menu-panel');
+  const mainView = document.getElementById('user-menu-main');
+  const displayView = document.getElementById('user-menu-display');
+  const openDisplayBtn = document.getElementById('user-open-display-btn');
+  const backDisplayBtn = document.getElementById('user-display-back');
+  const motionCheckbox = document.getElementById('a11y-reduce-motion');
+  const problemModal = document.getElementById('problem-report-modal');
+  const problemUrlInput = document.getElementById('problem-report-url');
+
+  if (motionCheckbox) {
+    try {
+      motionCheckbox.checked = localStorage.getItem('uiu-connect-reduce-motion') === '1';
+    } catch (_) {}
+    motionCheckbox.addEventListener('change', () => {
+      const on = motionCheckbox.checked;
+      document.documentElement.setAttribute('data-reduce-motion', on ? 'true' : 'false');
+      try {
+        localStorage.setItem('uiu-connect-reduce-motion', on ? '1' : '0');
+      } catch (_) {}
+    });
+  }
+
+  const closeUserMenu = () => {
+    if (!panel || !btn) return;
+    panel.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.classList.remove('is-open');
+    if (mainView) mainView.hidden = false;
+    if (displayView) displayView.hidden = true;
+  };
+
+  const openProblemModal = () => {
+    closeUserMenu();
+    if (!problemModal) return;
+    if (problemUrlInput) problemUrlInput.value = window.location.href;
+    problemModal.hidden = false;
+    const ta = problemModal.querySelector('textarea');
+    if (ta) ta.focus();
+  };
+
+  const closeProblemModal = () => {
+    if (problemModal) problemModal.hidden = true;
+  };
+
+  if (wrap && btn && panel) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = panel.hidden;
+      const np = document.getElementById('notif-panel');
+      const nb = document.getElementById('notif-bell-btn');
+      if (willOpen && np && !np.hidden) {
+        np.hidden = true;
+        if (nb) {
+          nb.setAttribute('aria-expanded', 'false');
+          nb.classList.remove('is-open');
+        }
+      }
+      if (willOpen) {
+        if (mainView) mainView.hidden = false;
+        if (displayView) displayView.hidden = true;
+      }
+      panel.hidden = !willOpen;
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      btn.classList.toggle('is-open', willOpen);
+    });
+
+    if (openDisplayBtn && mainView && displayView) {
+      openDisplayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        mainView.hidden = true;
+        displayView.hidden = false;
+        if (backDisplayBtn) backDisplayBtn.focus();
+      });
+    }
+
+    if (backDisplayBtn && mainView && displayView) {
+      backDisplayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        displayView.hidden = true;
+        mainView.hidden = false;
+        if (openDisplayBtn) openDisplayBtn.focus();
+      });
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#user-open-report-problem') || e.target.closest('[data-open-problem-modal="1"]')) {
+      openProblemModal();
+      return;
+    }
+    if (e.target.closest('#problem-report-close') || e.target.closest('#problem-report-cancel') || e.target === problemModal) {
+      closeProblemModal();
+    }
+    if (panel && !panel.hidden && wrap && !wrap.contains(e.target)) {
+      closeUserMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (problemModal && !problemModal.hidden) {
+        closeProblemModal();
+      }
+      if (panel && !panel.hidden) {
+        closeUserMenu();
+        if (btn) btn.focus();
+      }
+    }
+  });
+})();
+
+const toggle = document.querySelector('.menu-toggle');
+const nav = document.querySelector('.topbar nav');
+if (toggle && nav) {
+  const closeNav = () => {
+    nav.classList.remove('open');
+    toggle.setAttribute('aria-expanded', 'false');
+  };
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = nav.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => {
+    if (nav.classList.contains('open') && !nav.contains(e.target) && e.target !== toggle) {
+      closeNav();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && nav.classList.contains('open')) {
+      closeNav();
+    }
+  });
+}
+
+document.querySelectorAll('form').forEach((f) => {
+  f.addEventListener('submit', () => {
+    const b = f.querySelector('button:not([type]),button[type="submit"]');
+    if (b) {
+      b.disabled = true;
+      setTimeout(() => { b.disabled = false; }, 2500);
+    }
+  });
+});
+
+// Two-column Portfolio Profile tabs & Projects/Research filter
+const upTabs = document.querySelectorAll('.up-tab');
+const upPanels = document.querySelectorAll('.up-panel');
+if (upTabs.length && upPanels.length) {
+  const activateTab = (tabName) => {
+    upTabs.forEach((t) => {
+      const isActive = t.dataset.tab === tabName;
+      t.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      t.classList.toggle('is-active', isActive);
+    });
+    upPanels.forEach((panel) => {
+      panel.hidden = panel.id !== `panel-${tabName}`;
+    });
+    if (tabName === 'about') {
+      document.querySelectorAll('#panel-about .up-timeline-line').forEach((line) => {
+        line.style.animation = 'none';
+        void line.offsetHeight;
+        line.style.animation = '';
+      });
+    }
+  };
+  upTabs.forEach((t) => t.addEventListener('click', () => activateTab(t.dataset.tab)));
+  document.querySelectorAll('[data-tab-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => activateTab(btn.dataset.tabJump));
+  });
+}
+
+const workFilterBtns = document.querySelectorAll('.up-filter-btn');
+const workCards = document.querySelectorAll('.up-work-card');
+if (workFilterBtns.length && workCards.length) {
+  workFilterBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const filter = btn.dataset.workFilter;
+      workFilterBtns.forEach((b) => {
+        const active = b === btn;
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        b.classList.toggle('is-active', active);
+      });
+      workCards.forEach((card) => {
+        card.hidden = filter !== 'default' && card.dataset.workType !== filter;
+      });
+    });
+  });
+}
+
+const cvPermSelect = document.getElementById('cv-permission-select');
+const leftCvAccess = document.getElementById('left-cv-access');
+if (cvPermSelect && leftCvAccess) {
+  cvPermSelect.addEventListener('change', () => {
+    const opt = cvPermSelect.options[cvPermSelect.selectedIndex];
+    leftCvAccess.textContent = (opt && opt.dataset.label) ? opt.dataset.label : cvPermSelect.value;
+  });
+}
+
+// Inline Editable Bio in About Tab
+const editBioBtn = document.getElementById('edit-bio-btn');
+const bioDisplay = document.getElementById('bio-display');
+const bioEditor = document.getElementById('bio-editor');
+const bioTextarea = document.getElementById('bio-textarea');
+const cancelBioBtn = document.getElementById('cancel-bio-btn');
+if (editBioBtn && bioDisplay && bioEditor && bioTextarea && cancelBioBtn) {
+  editBioBtn.addEventListener('click', () => {
+    bioDisplay.hidden = true;
+    bioEditor.hidden = false;
+    editBioBtn.hidden = true;
+    bioTextarea.focus();
+  });
+  cancelBioBtn.addEventListener('click', () => {
+    bioEditor.hidden = true;
+    bioDisplay.hidden = false;
+    editBioBtn.hidden = false;
+  });
+}
+
+// WhatsApp-style Real-Time Messaging System
+const waShell = document.getElementById('wa-shell');
+const waFeed = document.getElementById('message-feed');
+const waSendForm = document.getElementById('wa-send-form');
+const waMsgInput = document.getElementById('wa-msg-input');
+const waSendBtn = document.getElementById('wa-send-btn');
+
+if (waShell) {
+  const myUid = Number(waShell.dataset.uid) || 0;
+  const waCsrf = waShell.dataset.csrf || '';
+
+  // Sidebar search + filter pills (All | Unread | Clubs)
+  const chatSearchInput = document.getElementById('wa-chat-search');
+  const chatItems = () => [...waShell.querySelectorAll('.wa-chat-item')];
+  const filterPills = waShell.querySelectorAll('[data-wa-filter]');
+  let activeChatFilter = 'all';
+
+  const applyChatFilters = () => {
+    const q = (chatSearchInput ? chatSearchInput.value : '').trim().toLowerCase();
+    chatItems().forEach((el) => {
+      const text = el.dataset.search || '';
+      const isUnread = el.dataset.unread === '1';
+      const isClub = el.dataset.club === '1';
+      let visible = !q || text.includes(q);
+      if (visible && activeChatFilter === 'unread') visible = isUnread;
+      if (visible && activeChatFilter === 'clubs') visible = isClub;
+      el.hidden = !visible;
+    });
+    const connSub = document.getElementById('wa-connected-subhead');
+    if (connSub) {
+      const anyConnVisible = [...waShell.querySelectorAll('.wa-connected-item')].some((el) => !el.hidden);
+      connSub.hidden = !anyConnVisible;
+    }
+  };
+
+  if (chatSearchInput) {
+    chatSearchInput.addEventListener('input', applyChatFilters);
+  }
+  filterPills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      activeChatFilter = pill.dataset.waFilter || 'all';
+      filterPills.forEach((p) => {
+        const on = p === pill;
+        p.classList.toggle('is-active', on);
+        p.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      applyChatFilters();
+    });
+  });
+
+  // New Chat contact picker drawer
+  const newChatBtn = document.getElementById('wa-new-chat-btn');
+  const newChatDrawer = document.getElementById('wa-new-chat-drawer');
+  const closeDrawerBtn = document.getElementById('wa-close-drawer-btn');
+  const contactSearchInput = document.getElementById('wa-contact-search');
+  const contactForms = waShell.querySelectorAll('.wa-contact-form');
+
+  if (newChatBtn && newChatDrawer) {
+    newChatBtn.addEventListener('click', () => {
+      newChatDrawer.hidden = false;
+      newChatBtn.setAttribute('aria-expanded', 'true');
+      if (contactSearchInput) {
+        contactSearchInput.value = '';
+        contactForms.forEach((f) => { f.hidden = false; });
+        contactSearchInput.focus();
+      }
+    });
+  }
+  if (closeDrawerBtn && newChatDrawer) {
+    closeDrawerBtn.addEventListener('click', () => {
+      newChatDrawer.hidden = true;
+      if (newChatBtn) newChatBtn.setAttribute('aria-expanded', 'false');
+    });
+  }
+  if (contactSearchInput) {
+    contactSearchInput.addEventListener('input', () => {
+      const q = contactSearchInput.value.trim().toLowerCase();
+      contactForms.forEach((f) => {
+        const name = f.dataset.contactName || '';
+        f.hidden = Boolean(q && !name.includes(q));
+      });
+    });
+  }
+
+  // Active Chat features (AJAX send, 3s polling, blue double-ticks, Enter-to-send, emoji, in-chat search)
+  if (waFeed) {
+    waFeed.scrollTop = waFeed.scrollHeight;
+    const convId = Number(waFeed.dataset.conversation) || 0;
+    let lastMsgId = Math.max(0, ...[...waFeed.querySelectorAll('[data-message-id]')].map((n) => Number(n.dataset.messageId) || 0));
+
+    const appendBubble = (m) => {
+      if (waFeed.querySelector(`[data-message-id="${m.id}"]`)) return;
+      const dateLbl = m.date_label || 'Today';
+      const existingDates = [...waFeed.querySelectorAll('.wa-date-pill')];
+      const lastDateEl = existingDates[existingDates.length - 1];
+      if (!lastDateEl || lastDateEl.dataset.dateLabel !== dateLbl) {
+        const dp = document.createElement('div');
+        dp.className = 'wa-date-pill';
+        dp.dataset.dateLabel = dateLbl;
+        const sp = document.createElement('span');
+        sp.textContent = dateLbl;
+        dp.appendChild(sp);
+        waFeed.appendChild(dp);
+      }
+
+      const sysNotice = waFeed.querySelector('.wa-sys-notice');
+      if (sysNotice) sysNotice.remove();
+
+      const mine = Number(m.sender_user_id) === myUid;
+      const prevEl = waFeed.lastElementChild;
+      const sameSenderPrev = prevEl && prevEl.classList.contains('wa-msg') && prevEl.classList.contains(mine ? 'mine' : 'theirs');
+
+      const bubble = document.createElement('div');
+      bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}`;
+      bubble.dataset.messageId = String(m.id);
+      bubble.dataset.createdTs = String(Math.floor(Date.now() / 1000));
+      bubble.dataset.msgText = String(m.body || '').toLowerCase();
+
+      const content = document.createElement('div');
+      content.className = 'wa-msg-content';
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'wa-msg-text';
+      textSpan.textContent = m.body;
+
+      const meta = document.createElement('span');
+      meta.className = 'wa-msg-meta';
+      const sm = document.createElement('small');
+      sm.textContent = m.time_short || '';
+      meta.appendChild(sm);
+
+      if (mine) {
+        const ticks = document.createElement('span');
+        ticks.className = `wa-ticks${m.is_read ? ' is-read' : ''}`;
+        ticks.title = m.is_read ? 'Read' : 'Delivered';
+        ticks.innerHTML = '<svg viewBox="0 0 18 11" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 5.5 4.5 9 11 1.5"/><polyline points="6.5 5.5 10 9 16.5 1.5"/></svg>';
+        meta.appendChild(ticks);
+      }
+
+      content.append(textSpan, meta);
+      bubble.appendChild(content);
+      waFeed.appendChild(bubble);
+      waFeed.scrollTop = waFeed.scrollHeight;
+      lastMsgId = Math.max(lastMsgId, Number(m.id) || 0);
+
+      // Update left sidebar chat preview immediately
+      const sideRow = waShell.querySelector(`.wa-chat-item[data-conv-id="${convId}"]`);
+      if (sideRow) {
+        const prev = sideRow.querySelector('.wa-chat-preview');
+        const tm = sideRow.querySelector('.wa-chat-time');
+        if (prev) prev.innerHTML = (mine ? '<span class="wa-preview-ticks" aria-hidden="true">✓✓</span> ' : '') + (m.body || '').replace(/</g, '&lt;');
+        if (tm && m.time_short) tm.textContent = m.time_short;
+      }
+    };
+
+    const pollMessages = async () => {
+      try {
+        const r = await fetch(`api/messages.php?id=${encodeURIComponent(convId)}&after=${lastMsgId}`, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        const j = await r.json();
+        if (!j || !j.success || !j.data) return;
+
+        // Upgrade grey double-ticks -> blue double-ticks when peer reads up to timestamp
+        const peerReadTs = Number(j.data.peer_last_read_ts) || 0;
+        if (peerReadTs > 0) {
+          waFeed.querySelectorAll('.wa-msg.mine').forEach((msgEl) => {
+            const cts = Number(msgEl.dataset.createdTs) || 0;
+            const tk = msgEl.querySelector('.wa-ticks');
+            if (tk && cts > 0 && cts <= peerReadTs) {
+              tk.classList.add('is-read');
+              tk.title = 'Read';
+            }
+          });
+        }
+
+        if (Array.isArray(j.data.messages)) {
+          j.data.messages.forEach(appendBubble);
+        }
+      } catch (_) {}
+    };
+    setInterval(pollMessages, 3500);
+
+    // Auto-resize composer textarea & Enter-to-send (Shift+Enter newline)
+    const sendAjaxMessage = async () => {
+      if (!waMsgInput || !convId) return;
+      const text = waMsgInput.value.trim();
+      if (!text) return;
+      if (waSendBtn) waSendBtn.disabled = true;
+      try {
+        const r = await fetch('api/messages.php', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': waCsrf,
+          },
+          body: JSON.stringify({ conversation_id: convId, body: text, csrf: waCsrf }),
+        });
+        const j = await r.json();
+        if (j && j.success && j.data && j.data.message) {
+          waMsgInput.value = '';
+          waMsgInput.style.height = 'auto';
+          appendBubble(j.data.message);
+        }
+      } catch (_) {
+      } finally {
+        if (waSendBtn) waSendBtn.disabled = false;
+        waMsgInput.focus();
+      }
+    };
+
+    if (waSendForm) {
+      waSendForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendAjaxMessage();
+      });
+    }
+    if (waMsgInput) {
+      waMsgInput.addEventListener('input', () => {
+        waMsgInput.style.height = 'auto';
+        waMsgInput.style.height = Math.min(waMsgInput.scrollHeight, 110) + 'px';
+      });
+      waMsgInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          sendAjaxMessage();
+        }
+      });
+    }
+
+    // Emoji picker
+    const emojiBtn = document.getElementById('wa-emoji-btn');
+    const emojiPop = document.getElementById('wa-emoji-pop');
+    if (emojiBtn && emojiPop && waMsgInput) {
+      emojiBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = emojiPop.hidden;
+        emojiPop.hidden = !open;
+        emojiBtn.setAttribute('aria-expanded', String(open));
+      });
+      emojiPop.querySelectorAll('.wa-emoji-choice').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const emo = btn.dataset.emoji || '';
+          const s = waMsgInput.selectionStart || waMsgInput.value.length;
+          const end = waMsgInput.selectionEnd || waMsgInput.value.length;
+          waMsgInput.value = waMsgInput.value.slice(0, s) + emo + waMsgInput.value.slice(end);
+          waMsgInput.focus();
+          emojiPop.hidden = true;
+          emojiBtn.setAttribute('aria-expanded', 'false');
+        });
+      });
+      document.addEventListener('click', (e) => {
+        if (!emojiPop.hidden && !emojiPop.contains(e.target) && e.target !== emojiBtn) {
+          emojiPop.hidden = true;
+          emojiBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
+    // In-chat search bar
+    const inChatBtn = document.getElementById('wa-inchat-search-btn');
+    const inChatBar = document.getElementById('wa-inchat-search-bar');
+    const inChatInput = document.getElementById('wa-inchat-search-input');
+    const inChatClear = document.getElementById('wa-inchat-clear');
+    if (inChatBtn && inChatBar && inChatInput) {
+      inChatBtn.addEventListener('click', () => {
+        const open = inChatBar.hidden;
+        inChatBar.hidden = !open;
+        inChatBtn.setAttribute('aria-expanded', String(open));
+        if (open) inChatInput.focus();
+      });
+      inChatInput.addEventListener('input', () => {
+        const q = inChatInput.value.trim().toLowerCase();
+        waFeed.querySelectorAll('.wa-msg').forEach((msg) => {
+          const t = msg.dataset.msgText || '';
+          const hit = !q || t.includes(q);
+          msg.hidden = !hit;
+          msg.classList.toggle('is-match', Boolean(q && hit));
+        });
+      });
+      if (inChatClear) {
+        inChatClear.addEventListener('click', () => {
+          inChatInput.value = '';
+          inChatBar.hidden = true;
+          inChatBtn.setAttribute('aria-expanded', 'false');
+          waFeed.querySelectorAll('.wa-msg').forEach((msg) => {
+            msg.hidden = false;
+            msg.classList.remove('is-match');
+          });
+        });
+      }
+    }
+  }
+}
+
+// Page-to-Page Skeleton Shimmer Loader
+const pageSkeleton = document.getElementById('page-skeleton');
+if (pageSkeleton) {
+  let skeletonTimer = null;
+
+  const showPageSkeleton = () => {
+    document.body.classList.add('is-navigating');
+    pageSkeleton.hidden = false;
+    clearTimeout(skeletonTimer);
+    skeletonTimer = setTimeout(() => {
+      document.body.classList.remove('is-navigating');
+      pageSkeleton.hidden = true;
+    }, 10000);
+  };
+
+  const hidePageSkeleton = () => {
+    clearTimeout(skeletonTimer);
+    document.body.classList.remove('is-navigating');
+    pageSkeleton.hidden = true;
+  };
+
+  window.addEventListener('pageshow', hidePageSkeleton);
+
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      return;
+    }
+    const link = e.target.closest('a[href]');
+    if (!link) return;
+    if (link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+    const rawHref = link.getAttribute('href') || '';
+    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:') || rawHref.startsWith('javascript:')) {
+      return;
+    }
+    try {
+      const dest = new URL(link.href, window.location.href);
+      if (dest.origin !== window.location.origin) return;
+      if (dest.searchParams.get('format') === 'pdf' || dest.pathname.includes('cv-download')) return;
+      if (dest.pathname === window.location.pathname && dest.search === window.location.search && dest.hash) return;
+      showPageSkeleton();
+    } catch (_) {}
+  });
+
+  document.querySelectorAll('form').forEach((form) => {
+    form.addEventListener('submit', () => {
+      if (form.id === 'wa-send-form') return;
+      if (form.target && form.target !== '_self') return;
+      const action = form.getAttribute('action') || '';
+      if (action.includes('format=pdf')) return;
+      showPageSkeleton();
+    });
+  });
+}
+
+// Facebook-style Notification Dropdown Panel (AJAX fetch, groups, mark-read, 3-dot settings)
+const notifDropdown = document.getElementById('notif-dropdown');
+const notifBellBtn = document.getElementById('notif-bell-btn');
+const notifPanel = document.getElementById('notif-panel');
+const notifListEl = document.getElementById('notif-list');
+const notifBellBadge = document.getElementById('notif-bell-badge');
+const notifHeaderCount = document.getElementById('notif-header-count');
+const notifFilterTabs = document.querySelectorAll('[data-notif-filter]');
+const notifMoreBtn = document.getElementById('notif-more-btn');
+const notifMoreMenu = document.getElementById('notif-more-menu');
+const notifMarkAllBtn = document.getElementById('notif-mark-all-btn');
+const notifOpenSettingsBtn = document.getElementById('notif-open-settings-btn');
+const notifCloseSettingsBtn = document.getElementById('notif-close-settings-btn');
+const notifSettingsPane = document.getElementById('notif-settings-pane');
+const notifPrefInputs = document.querySelectorAll('[data-notif-pref]');
+const notifSettingsStatus = document.getElementById('notif-settings-status');
+
+if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
+  let activeFilter = 'all';
+  let loadedItems = [];
+  let isLoading = false;
+  let lastUnreadCount = Number(notifHeaderCount ? notifHeaderCount.textContent : 0) || 0;
+  const csrfToken = notifPanel.dataset.csrf || '';
+
+  const TYPE_ICONS = {
+    connection: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>',
+    like: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+    comment: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    mention: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"/></svg>',
+    job: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>',
+    research: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 20h9.6a2 2 0 0 0 1.7-3.5L14 9V3"/></svg>',
+    alumni_faculty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
+    event: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  };
+
+  const syncUnreadUI = (count) => {
+    lastUnreadCount = Math.max(0, Number(count) || 0);
+    if (notifBellBadge) {
+      notifBellBadge.hidden = lastUnreadCount === 0;
+      notifBellBadge.textContent = lastUnreadCount > 99 ? '99+' : String(lastUnreadCount);
+    }
+    if (notifHeaderCount) {
+      notifHeaderCount.hidden = lastUnreadCount === 0;
+      notifHeaderCount.textContent = String(lastUnreadCount);
+    }
+    notifBellBtn.setAttribute(
+      'aria-label',
+      lastUnreadCount > 0 ? `Notifications (${lastUnreadCount} unread)` : 'Notifications'
+    );
+  };
+
+  const renderLoadingSkeleton = () => {
+    notifListEl.innerHTML = Array.from({ length: 4 }, () => `
+      <div class="notif-sk-row" aria-hidden="true">
+        <div class="sk-avatar notif-sk-avatar"></div>
+        <div class="sk-col">
+          <div class="sk-line sk-w85"></div>
+          <div class="sk-line sk-w45"></div>
+        </div>
+      </div>
+    `).join('');
+  };
+
+  const renderItems = () => {
+    const filtered = activeFilter === 'unread'
+      ? loadedItems.filter((item) => item.is_unread)
+      : loadedItems;
+
+    if (!filtered.length) {
+      notifListEl.innerHTML = `
+        <div class="notif-empty">
+          <strong>${activeFilter === 'unread' ? 'No unread notifications' : 'You are all caught up'}</strong>
+          <span>${activeFilter === 'unread' ? 'Switch to All to see earlier updates.' : 'New connection requests, reactions, comments, and opportunities will appear here.'}</span>
+        </div>
+      `;
+      return;
+    }
+
+    const groupOrder = [
+      ['new', 'New'],
+      ['today', 'Today'],
+      ['earlier', 'Earlier'],
+    ];
+
+    const frag = document.createDocumentFragment();
+    groupOrder.forEach(([groupKey, groupTitle]) => {
+      const groupItems = filtered.filter((item) => item.group === groupKey);
+      if (!groupItems.length) return;
+
+      const heading = document.createElement('div');
+      heading.className = 'notif-group-head';
+      heading.textContent = groupTitle;
+      frag.appendChild(heading);
+
+      groupItems.forEach((item) => {
+        const a = document.createElement('a');
+        a.href = item.target_url || 'index.php?page=feed';
+        a.className = `notif-item${item.is_unread ? ' is-unread' : ''}`;
+        a.dataset.notifId = String(item.id);
+
+        const avatarWrap = document.createElement('div');
+        avatarWrap.className = 'notif-avatar-wrap';
+        if (item.actor_photo) {
+          const img = document.createElement('img');
+          img.src = item.actor_photo;
+          img.alt = item.actor_name || 'Member';
+          img.className = 'notif-avatar';
+          avatarWrap.appendChild(img);
+        } else {
+          const av = document.createElement('span');
+          av.className = 'notif-avatar';
+          av.textContent = item.actor_initial || 'U';
+          avatarWrap.appendChild(av);
+        }
+
+        const badge = document.createElement('span');
+        const iconType = TYPE_ICONS[item.icon_type] ? item.icon_type : 'comment';
+        badge.className = `notif-type-badge notif-type-${iconType}`;
+        badge.setAttribute('aria-hidden', 'true');
+        badge.innerHTML = TYPE_ICONS[iconType];
+        avatarWrap.appendChild(badge);
+
+        const bodyWrap = document.createElement('div');
+        bodyWrap.className = 'notif-item-body';
+        const msg = document.createElement('p');
+        msg.className = 'notif-item-msg';
+        msg.textContent = item.body;
+        const meta = document.createElement('div');
+        meta.className = 'notif-item-meta';
+        const timeSpan = document.createElement('span');
+        timeSpan.textContent = item.time_ago || 'Recently';
+        meta.appendChild(timeSpan);
+        if (item.actor_role && (item.actor_role === 'alumni' || item.actor_role === 'faculty')) {
+          const roleTag = document.createElement('span');
+          roleTag.className = 'notif-role-tag';
+          roleTag.textContent = item.actor_role;
+          meta.appendChild(roleTag);
+        }
+        bodyWrap.append(msg, meta);
+
+        a.append(avatarWrap, bodyWrap);
+
+        if (item.is_unread) {
+          const dot = document.createElement('span');
+          dot.className = 'notif-unread-dot';
+          dot.setAttribute('aria-label', 'Unread notification');
+          a.appendChild(dot);
+        }
+
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          const rawUrl = item.target_url || a.getAttribute('href') || 'index.php?page=feed';
+          const destUrl = rawUrl.startsWith('?') ? `index.php${rawUrl}` : rawUrl;
+          if (item.is_unread) {
+            item.is_unread = false;
+            syncUnreadUI(Math.max(0, lastUnreadCount - 1));
+            fetch('api/notifications.php', {
+              method: 'POST',
+              credentials: 'same-origin',
+              keepalive: true,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken,
+              },
+              body: JSON.stringify({ op: 'mark_read', id: item.id, csrf: csrfToken }),
+            }).catch(() => {});
+          }
+          try {
+            const dest = new URL(destUrl, window.location.href);
+            const cur = new URL(window.location.href);
+            if (dest.pathname === cur.pathname && dest.search === cur.search && dest.hash) {
+              const targetEl = document.getElementById(dest.hash.slice(1));
+              closePanel();
+              if (targetEl) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                targetEl.classList.add('notif-scroll-highlight');
+                setTimeout(() => targetEl.classList.remove('notif-scroll-highlight'), 2200);
+                return;
+              }
+            }
+          } catch (_) {}
+          window.location.assign(destUrl);
+        });
+
+        frag.appendChild(a);
+      });
+    });
+
+    notifListEl.innerHTML = '';
+    notifListEl.appendChild(frag);
+  };
+
+  const syncPrefsUI = (prefs) => {
+    if (!prefs) return;
+    notifPrefInputs.forEach((inp) => {
+      const key = inp.dataset.notifPref;
+      if (Object.prototype.hasOwnProperty.call(prefs, key)) {
+        inp.checked = Boolean(prefs[key]);
+      }
+    });
+  };
+
+  const fetchNotifications = async (showSpinner = false) => {
+    if (isLoading) return;
+    isLoading = true;
+    if (showSpinner && !loadedItems.length) {
+      renderLoadingSkeleton();
+    }
+    try {
+      const res = await fetch('api/notifications.php?filter=all&limit=40', {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      const json = await res.json();
+      if (json && json.success && json.data) {
+        loadedItems = Array.isArray(json.data.notifications) ? json.data.notifications : [];
+        syncUnreadUI(json.data.unread_count);
+        syncPrefsUI(json.data.prefs);
+        if (!notifPanel.hidden) {
+          renderItems();
+        }
+      }
+    } catch (_) {
+      if (!notifPanel.hidden && !loadedItems.length) {
+        notifListEl.innerHTML = '<div class="notif-empty"><strong>Unable to load notifications</strong><span>Check your connection and try again.</span></div>';
+      }
+    } finally {
+      isLoading = false;
+    }
+  };
+
+  const closeMoreMenu = () => {
+    if (notifMoreMenu) notifMoreMenu.hidden = true;
+    if (notifMoreBtn) notifMoreBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  const closePanel = () => {
+    notifPanel.hidden = true;
+    notifBellBtn.setAttribute('aria-expanded', 'false');
+    notifBellBtn.classList.remove('is-open');
+    closeMoreMenu();
+  };
+
+  const openPanel = () => {
+    const themeMenuEl = document.getElementById('theme-menu');
+    const themeMenuBtnEl = document.getElementById('theme-menu-btn');
+    if (themeMenuEl && !themeMenuEl.hidden) {
+      themeMenuEl.hidden = true;
+      if (themeMenuBtnEl) themeMenuBtnEl.setAttribute('aria-expanded', 'false');
+    }
+    notifPanel.hidden = false;
+    notifBellBtn.setAttribute('aria-expanded', 'true');
+    notifBellBtn.classList.add('is-open');
+    if (notifSettingsPane) notifSettingsPane.hidden = true;
+    notifListEl.hidden = false;
+    if (loadedItems.length) {
+      renderItems();
+    } else {
+      renderLoadingSkeleton();
+    }
+    fetchNotifications(true);
+  };
+
+  notifBellBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (notifPanel.hidden) {
+      openPanel();
+    } else {
+      closePanel();
+    }
+  });
+
+  notifFilterTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeFilter = tab.dataset.notifFilter === 'unread' ? 'unread' : 'all';
+      notifFilterTabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (notifSettingsPane) notifSettingsPane.hidden = true;
+      notifListEl.hidden = false;
+      renderItems();
+    });
+  });
+
+  if (notifMoreBtn && notifMoreMenu) {
+    notifMoreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = notifMoreMenu.hidden;
+      notifMoreMenu.hidden = !willOpen;
+      notifMoreBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+  }
+
+  if (notifMarkAllBtn) {
+    notifMarkAllBtn.addEventListener('click', async () => {
+      closeMoreMenu();
+      loadedItems.forEach((it) => { it.is_unread = false; it.group = it.group === 'new' ? 'today' : it.group; });
+      syncUnreadUI(0);
+      renderItems();
+      try {
+        await fetch('api/notifications.php', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken,
+          },
+          body: JSON.stringify({ op: 'mark_all_read', csrf: csrfToken }),
+        });
+      } catch (_) {}
+    });
+  }
+
+  if (notifOpenSettingsBtn && notifSettingsPane && notifCloseSettingsBtn) {
+    notifOpenSettingsBtn.addEventListener('click', () => {
+      closeMoreMenu();
+      notifListEl.hidden = true;
+      notifSettingsPane.hidden = false;
+    });
+    notifCloseSettingsBtn.addEventListener('click', () => {
+      notifSettingsPane.hidden = true;
+      notifListEl.hidden = false;
+    });
+    notifPrefInputs.forEach((inp) => {
+      inp.addEventListener('change', async () => {
+        const prefs = {};
+        notifPrefInputs.forEach((p) => { prefs[p.dataset.notifPref] = p.checked; });
+        if (notifSettingsStatus) notifSettingsStatus.textContent = 'Saving...';
+        try {
+          const r = await fetch('api/notifications.php', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': csrfToken,
+            },
+            body: JSON.stringify({ op: 'save_prefs', prefs, csrf: csrfToken }),
+          });
+          const j = await r.json();
+          if (notifSettingsStatus) {
+            notifSettingsStatus.textContent = (j && j.success) ? 'Preferences saved.' : 'Could not save.';
+          }
+        } catch (_) {
+          if (notifSettingsStatus) notifSettingsStatus.textContent = 'Could not save.';
+        }
+      });
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (notifMoreMenu && !notifMoreMenu.hidden && !notifMoreMenu.contains(e.target) && e.target !== notifMoreBtn) {
+      closeMoreMenu();
+    }
+    if (!notifPanel.hidden && !notifDropdown.contains(e.target)) {
+      closePanel();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !notifPanel.hidden) {
+      closePanel();
+      notifBellBtn.focus();
+    }
+  });
+
+  window.addEventListener('pageshow', () => fetchNotifications(false));
+  window.addEventListener('focus', () => fetchNotifications(false));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) fetchNotifications(false);
+  });
+  setInterval(() => fetchNotifications(false), 4000);
+}
+
+// ---------------------------------------------------------------------------
+// Collaboration Multi-Select Filter Menubar
+// ---------------------------------------------------------------------------
+(() => {
+  const wrap = document.getElementById('collab-filter-wrap');
+  const btn = document.getElementById('collab-filter-btn');
+  const menu = document.getElementById('collab-filter-menu');
+  if (!wrap || !btn || !menu) return;
+
+  const setOpen = (open) => {
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('is-open', open);
+  };
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(menu.hidden);
+  });
+  document.addEventListener('click', (e) => {
+    if (!menu.hidden && !wrap.contains(e.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      setOpen(false);
+      btn.focus();
+    }
+  });
+})();
+
+// ---------------------------------------------------------------------------
+// Visited Profile "Connected" Menu + Confirmation & Report Dialogs
+// ---------------------------------------------------------------------------
+(() => {
+  const reportModal = document.getElementById('up-report-modal');
+  const confirmModal = document.getElementById('up-confirm-modal');
+  const confirmTitle = document.getElementById('up-confirm-title');
+  const confirmMsg = document.getElementById('up-confirm-msg');
+  const confirmProceedBtn = document.getElementById('up-confirm-proceed');
+  let pendingConfirmForm = null;
+
+  const closeModal = () => {
+    if (reportModal) reportModal.hidden = true;
+  };
+  const openModal = () => {
+    if (!reportModal) return;
+    reportModal.hidden = false;
+    const firstRadio = reportModal.querySelector('input[type="radio"]');
+    if (firstRadio) firstRadio.focus();
+  };
+  const closeConfirm = () => {
+    if (confirmModal) confirmModal.hidden = true;
+    pendingConfirmForm = null;
+  };
+  const openConfirm = (form) => {
+    if (!confirmModal || !confirmProceedBtn) return false;
+    pendingConfirmForm = form;
+    if (confirmTitle) confirmTitle.textContent = form.dataset.confirmTitle || 'Confirm action';
+    if (confirmMsg) confirmMsg.textContent = form.dataset.confirmMessage || 'Are you sure you want to proceed?';
+    confirmProceedBtn.textContent = form.dataset.confirmOk || 'Confirm';
+    confirmProceedBtn.classList.toggle('is-danger-btn', form.dataset.confirmTone === 'danger');
+    confirmModal.hidden = false;
+    confirmProceedBtn.focus();
+    return true;
+  };
+
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('form.js-confirm-action');
+    if (!form) return;
+    if (form.dataset.confirmed === '1') {
+      delete form.dataset.confirmed;
+      return;
+    }
+    e.preventDefault();
+    const connMenu = document.getElementById('up-conn-menu');
+    if (connMenu) connMenu.hidden = true;
+    if (!openConfirm(form)) {
+      if (window.confirm(form.dataset.confirmMessage || 'Are you sure?')) {
+        form.dataset.confirmed = '1';
+        form.submit();
+      }
+    }
+  });
+
+  if (confirmProceedBtn) {
+    confirmProceedBtn.addEventListener('click', () => {
+      const f = pendingConfirmForm;
+      closeConfirm();
+      if (f) {
+        f.dataset.confirmed = '1';
+        f.submit();
+      }
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const connBtn = e.target.closest('#up-conn-menu-btn');
+    const connMenu = document.getElementById('up-conn-menu');
+    const connWrap = document.getElementById('up-conn-menu-wrap');
+
+    if (connBtn && connMenu) {
+      e.stopPropagation();
+      const willOpen = connMenu.hidden;
+      connMenu.hidden = !willOpen;
+      connBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      return;
+    }
+
+    if (connMenu && !connMenu.hidden && connWrap && !connWrap.contains(e.target)) {
+      connMenu.hidden = true;
+      const b = document.getElementById('up-conn-menu-btn');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    }
+
+    if (e.target.closest('#up-open-report-btn')) {
+      if (connMenu) connMenu.hidden = true;
+      openModal();
+      return;
+    }
+
+    if (e.target.closest('#up-report-close') || e.target.closest('#up-report-cancel') || e.target === reportModal) {
+      closeModal();
+    }
+    if (e.target.closest('#up-confirm-close') || e.target.closest('#up-confirm-cancel') || e.target === confirmModal) {
+      closeConfirm();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const connMenu = document.getElementById('up-conn-menu');
+      if (connMenu && !connMenu.hidden) {
+        connMenu.hidden = true;
+        const b = document.getElementById('up-conn-menu-btn');
+        if (b) {
+          b.setAttribute('aria-expanded', 'false');
+          b.focus();
+        }
+      }
+      if (reportModal && !reportModal.hidden) {
+        closeModal();
+      }
+      if (confirmModal && !confirmModal.hidden) {
+        closeConfirm();
+      }
+    }
+  });
+})();
+
+// ---------------------------------------------------------------------------
+// Real-Time Connection Request & Acceptance Sync (Network + Profile)
+// ---------------------------------------------------------------------------
+(() => {
+  const netGrid = document.getElementById('network-card-grid');
+  const incomingWrap = document.getElementById('network-incoming-wrap');
+  const incomingList = document.getElementById('network-incoming-list');
+  const incomingCountEl = document.getElementById('net-incoming-count');
+  const profileStack = document.getElementById('profile-action-stack');
+  const isProfileLive = profileStack && profileStack.dataset.profileLive === '1';
+
+  if (!netGrid && !incomingWrap && !isProfileLive) return;
+
+  const csrfToken = (netGrid && netGrid.dataset.csrf)
+    || (incomingWrap && incomingWrap.dataset.csrf)
+    || (profileStack && profileStack.dataset.csrf)
+    || '';
+
+  const esc = (s) => String(s || '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+
+  const buildForm = (actionUrl, fields, btnText, btnClass, extraAttrs = '') => {
+    const inputs = Object.entries(fields)
+      .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
+      .join('');
+    return `<form method="post" action="${esc(actionUrl)}" class="js-live-conn-form" ${extraAttrs}>`
+      + `<input type="hidden" name="csrf" value="${esc(csrfToken)}">`
+      + `${inputs}<button class="${esc(btnClass)}">${esc(btnText)}</button></form>`;
+  };
+
+  const renderIncomingSection = (items) => {
+    if (!incomingWrap || !incomingList) return;
+    if (incomingCountEl) incomingCountEl.textContent = String(items.length);
+    if (!items.length) {
+      incomingWrap.hidden = true;
+      incomingList.innerHTML = '';
+      return;
+    }
+    incomingWrap.hidden = false;
+    incomingList.innerHTML = items.map((ir) => `
+      <div class="net-incoming-row" data-incoming-user="${Number(ir.requester_id)}" data-conn-id="${Number(ir.connection_id)}">
+        <div class="post-author">
+          <span class="avatar md">${esc(ir.initial)}</span>
+          <div>
+            <strong><a href="${esc(ir.profile_url)}">${esc(ir.requester_name)}</a></strong>
+            <p class="org">${esc(ir.requester_role ? ir.requester_role.charAt(0).toUpperCase() + ir.requester_role.slice(1) : 'Member')}${ir.subtitle ? ' · ' + esc(ir.subtitle) : ''} · ${esc(ir.department)}</p>
+          </div>
+        </div>
+        <div class="net-incoming-actions">
+          ${buildForm('?page=network', { op: 'accept', id: ir.connection_id }, 'Accept', 'button small')}
+          ${buildForm('?page=network', { op: 'reject', id: ir.connection_id }, 'Decline', 'button small outline')}
+        </div>
+      </div>
+    `).join('');
+  };
+
+  const renderNetworkCards = (statuses) => {
+    if (!netGrid || !statuses) return;
+    netGrid.querySelectorAll('[data-net-card="1"]').forEach((card) => {
+      const uid = card.dataset.userId || '';
+      const info = statuses[uid] || { connection_id: 0, status: 'none' };
+      const st = info.status || 'none';
+      const cid = Number(info.connection_id) || 0;
+      if (card.dataset.connStatus === st && Number(card.dataset.connId || 0) === cid) {
+        return;
+      }
+      card.dataset.connStatus = st;
+      card.dataset.connId = String(cid);
+
+      const pillSlot = card.querySelector('.net-status-slot');
+      if (pillSlot) {
+        if (st === 'accepted') pillSlot.innerHTML = '<span class="pill active">Connected</span>';
+        else if (st === 'pending_incoming' || st === 'pending_outgoing') pillSlot.innerHTML = '<span class="pill pending">Pending</span>';
+        else pillSlot.innerHTML = '';
+      }
+
+      const actionsSlot = card.querySelector('.net-conn-actions');
+      if (!actionsSlot) return;
+      if (st === 'accepted') {
+        actionsSlot.innerHTML = `<form method="post" action="?page=messages">`
+          + `<input type="hidden" name="csrf" value="${esc(csrfToken)}">`
+          + `<input type="hidden" name="op" value="start_direct">`
+          + `<input type="hidden" name="target_id" value="${esc(uid)}">`
+          + `<button class="button small soft">Message</button></form>`;
+      } else if (st === 'pending_incoming') {
+        actionsSlot.innerHTML = buildForm('?page=network', { op: 'accept', id: cid }, 'Accept', 'button small')
+          + buildForm('?page=network', { op: 'reject', id: cid }, 'Decline', 'button small outline');
+      } else if (st === 'pending_outgoing') {
+        actionsSlot.innerHTML = buildForm('?page=network', { op: 'cancel', id: cid }, 'Withdraw', 'button small outline');
+      } else {
+        actionsSlot.innerHTML = buildForm('?page=network', { op: 'request', target_id: uid }, 'Connect', 'button small');
+      }
+    });
+  };
+
+  const renderProfileSlot = (profileData) => {
+    if (!isProfileLive || !profileData) return;
+    const connCountEl = document.getElementById('profile-conn-count');
+    if (connCountEl && typeof profileData.connections_count === 'number') {
+      connCountEl.textContent = String(profileData.connections_count);
+    }
+    const slot = document.getElementById('profile-conn-slot');
+    if (!slot) return;
+
+    const st = profileData.status || 'none';
+    const cid = Number(profileData.connection_id) || 0;
+    const pid = Number(profileStack.dataset.profileId) || 0;
+    const pName = profileStack.dataset.profileName || 'this member';
+    if (profileStack.dataset.connStatus === st && Number(profileStack.dataset.connId || 0) === cid) {
+      return;
+    }
+    profileStack.dataset.connStatus = st;
+    profileStack.dataset.connId = String(cid);
+
+    if (st === 'accepted') {
+      slot.innerHTML = `
+        <div class="up-conn-menu-wrap" id="up-conn-menu-wrap">
+          <button type="button" class="up-conn-pill-btn up-conn-btn" id="up-conn-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="up-conn-menu">
+            <span>✓ Connected</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div class="up-conn-menu" id="up-conn-menu" role="menu" aria-label="Connection actions" hidden>
+            <form method="post" action="?page=network" class="js-confirm-action"
+                  data-confirm-title="Disconnect from ${esc(pName)}?"
+                  data-confirm-message="You will be removed from each other's connections list. You can send a connection request again later."
+                  data-confirm-ok="Disconnect"
+                  data-confirm-tone="warn">
+              <input type="hidden" name="csrf" value="${esc(csrfToken)}">
+              <input type="hidden" name="op" value="disconnect">
+              <input type="hidden" name="id" value="${cid}">
+              <input type="hidden" name="return_to" value="profile">
+              <input type="hidden" name="profile_id" value="${pid}">
+              <button type="submit" role="menuitem" class="up-conn-menu-item">Disconnect</button>
+            </form>
+            <form method="post" action="?page=network" class="js-confirm-action"
+                  data-confirm-title="Block ${esc(pName)}?"
+                  data-confirm-message="You will disconnect and neither of you will be able to view each other's profile or send messages."
+                  data-confirm-ok="Block"
+                  data-confirm-tone="danger">
+              <input type="hidden" name="csrf" value="${esc(csrfToken)}">
+              <input type="hidden" name="op" value="block">
+              <input type="hidden" name="target_id" value="${pid}">
+              <input type="hidden" name="return_to" value="profile">
+              <input type="hidden" name="profile_id" value="${pid}">
+              <button type="submit" role="menuitem" class="up-conn-menu-item is-danger">Block</button>
+            </form>
+            <button type="button" role="menuitem" class="up-conn-menu-item is-warn" id="up-open-report-btn">Report</button>
+          </div>
+        </div>
+      `;
+    } else if (st === 'pending_incoming') {
+      slot.innerHTML = `<div class="up-conn-split">`
+        + buildForm('?page=network', { op: 'accept', id: cid, return_to: 'profile', profile_id: pid }, 'Accept', 'up-conn-pill-btn is-primary')
+        + buildForm('?page=network', { op: 'reject', id: cid, return_to: 'profile', profile_id: pid }, 'Decline', 'up-conn-pill-btn')
+        + `</div>`;
+    } else if (st === 'pending_outgoing') {
+      slot.innerHTML = `<div class="up-conn-split">`
+        + `<span class="pill pending">Pending</span>`
+        + buildForm('?page=network', { op: 'cancel', id: cid, return_to: 'profile', profile_id: pid }, 'Withdraw', 'up-conn-pill-btn')
+        + `</div>`;
+    } else {
+      slot.innerHTML = buildForm('?page=network', { op: 'request', target_id: pid, return_to: 'profile', profile_id: pid }, 'Connect', 'up-conn-pill-btn is-primary');
+    }
+  };
+
+  let pollingConn = false;
+  const pollConnections = async () => {
+    if (pollingConn) return;
+    pollingConn = true;
+    try {
+      const qs = new URLSearchParams();
+      if (isProfileLive) qs.set('profile_id', profileStack.dataset.profileId || '0');
+      if (netGrid) qs.set('network', '1');
+      const r = await fetch(`api/connections.php?${qs.toString()}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      const j = await r.json();
+      if (!j || !j.success || !j.data) return;
+      renderIncomingSection(Array.isArray(j.data.pending_incoming) ? j.data.pending_incoming : []);
+      if (netGrid && j.data.network_statuses) renderNetworkCards(j.data.network_statuses);
+      if (isProfileLive && j.data.profile) renderProfileSlot(j.data.profile);
+    } catch (_) {
+    } finally {
+      pollingConn = false;
+    }
+  };
+
+  document.addEventListener('submit', async (e) => {
+    const form = e.target.closest('form.js-live-conn-form');
+    if (!form) return;
+    e.preventDefault();
+    const btn = form.querySelector('button');
+    if (btn) btn.disabled = true;
+    try {
+      const fd = new FormData(form);
+      if (isProfileLive) fd.set('profile_id', profileStack.dataset.profileId || '0');
+      if (netGrid) fd.set('network', '1');
+      const r = await fetch('api/connections.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRF-Token': csrfToken, Accept: 'application/json' },
+        body: fd,
+      });
+      const j = await r.json();
+      if (j && j.success && j.data) {
+        renderIncomingSection(Array.isArray(j.data.pending_incoming) ? j.data.pending_incoming : []);
+        if (netGrid && j.data.network_statuses) renderNetworkCards(j.data.network_statuses);
+        if (isProfileLive && j.data.profile) renderProfileSlot(j.data.profile);
+      } else {
+        form.submit();
+      }
+    } catch (_) {
+      form.submit();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  window.addEventListener('focus', pollConnections);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pollConnections();
+  });
+  setInterval(pollConnections, 4000);
+})();
