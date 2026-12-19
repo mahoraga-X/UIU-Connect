@@ -91,7 +91,7 @@ try {
         $row = $ins->fetch();
 
         db()->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
-        db()->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP')
+        db()->prepare("INSERT INTO conversation_participants(conversation_id,user_id,request_status,last_read_at) VALUES(?,?,'accepted',CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP, request_status='accepted'")
             ->execute([$cid, $uid]);
 
         if ($clubId > 0) {
@@ -118,6 +118,8 @@ try {
     $action = (string)($_GET['action'] ?? 'poll');
     if ($action === 'conversations') {
         $q = db()->prepare("SELECT c.id, c.type, c.club_id,
+                COALESCE(cp.is_muted, FALSE) AS is_muted,
+                COALESCE(cp.request_status, 'accepted') AS request_status,
                 peer.id AS peer_id,
                 CASE
                     WHEN c.type = 'group' THEN COALESCE(NULLIF(c.title, ''), 'Group chat')
@@ -146,14 +148,21 @@ try {
                 LIMIT 1
             ) peer ON TRUE
             LEFT JOIN club_profiles cl ON cl.id = c.club_id
-            WHERE cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL
+            WHERE (cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL)
+              AND COALESCE(cp.request_status, 'accepted') <> 'declined'
             ORDER BY last_at DESC NULLS LAST, c.id DESC");
         $q->execute([$uid, $uid, $uid, $uid]);
         $rows = $q->fetchAll();
+        $reqCount = 0;
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
             $r['peer_id'] = $r['peer_id'] ? (int)$r['peer_id'] : null;
             $r['peer_is_online'] = filter_var($r['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $r['is_muted'] = filter_var($r['is_muted'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $r['is_message_request'] = ($r['type'] === 'direct' && ($r['request_status'] ?? 'accepted') === 'pending');
+            if ($r['is_message_request']) {
+                $reqCount++;
+            }
             $r['has_group_avatar'] = filter_var($r['has_group_avatar'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $r['avatar_url'] = $r['has_group_avatar'] ? ('api/media.php?conv=' . $r['id']) : null;
             $r['member_count'] = (int)($r['member_count'] ?? 0);
@@ -163,7 +172,11 @@ try {
             $r['last_has_image'] = filter_var($r['last_has_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $r['time_short'] = !empty($r['last_at']) ? wa_format_time((string)$r['last_at']) : '';
         }
-        msg_json(true, 'OK', ['conversations' => $rows, 'unread_total' => unread_messages_count($uid)]);
+        msg_json(true, 'OK', [
+            'conversations' => $rows,
+            'unread_total' => unread_messages_count($uid),
+            'requests_count' => $reqCount,
+        ]);
     }
 
     $cid = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);

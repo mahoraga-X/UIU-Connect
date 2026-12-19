@@ -3068,6 +3068,116 @@ html[data-theme="light"] .wa-msg.mine {
   border-radius: 8px;
 }
 
+.wa-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.wa-req-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-req-banner:hover { filter: brightness(1.04); }
+.wa-req-banner[hidden] { display: none !important; }
+.wa-unread-pill.is-muted {
+  background: var(--surface-3);
+  color: var(--muted);
+}
+.wa-muted-ico { font-size: 12px; margin-left: 3px; opacity: 0.78; }
+.wa-muted-pill {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  vertical-align: middle;
+  margin-left: 6px;
+}
+.wa-icon-btn.is-muted-active { color: #f59e0b; }
+.wa-info-btn { position: relative; }
+.wa-req-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.wa-approval-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.wa-approval-check input { width: auto; accent-color: var(--accent); }
+.wa-group-modal-card { width: min(520px, 100%); }
+.wa-group-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.wa-group-add-box input[type="search"] {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--ink-strong);
+}
+.wa-add-member-list {
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.wa-group-leave-bar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.wa-req-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-strong);
+}
+.wa-filter-pills { flex-wrap: wrap; }
+
 .wa-empty-stage {
   flex: 1;
   display: grid;

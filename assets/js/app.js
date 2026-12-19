@@ -384,23 +384,48 @@ if (waShell) {
 
   const applyChatFilters = () => {
     const q = (chatSearchInput ? chatSearchInput.value : '').trim().toLowerCase();
+    let reqShown = 0;
     chatItems().forEach((el) => {
       const text = el.dataset.search || '';
       const isUnread = el.dataset.unread === '1';
       const isGroup = el.dataset.group === '1';
       const isClub = el.dataset.club === '1';
+      const isReq = el.dataset.request === '1';
       let visible = !q || text.includes(q);
-      if (visible && activeChatFilter === 'unread') visible = isUnread;
-      if (visible && activeChatFilter === 'groups') visible = isGroup;
-      if (visible && activeChatFilter === 'clubs') visible = isClub;
+      if (activeChatFilter === 'requests') {
+        visible = visible && isReq;
+        if (visible) reqShown++;
+      } else {
+        if (isReq) visible = false;
+        if (visible && activeChatFilter === 'unread') visible = isUnread;
+        if (visible && activeChatFilter === 'groups') visible = isGroup;
+        if (visible && activeChatFilter === 'clubs') visible = isClub;
+      }
       el.hidden = !visible;
     });
+    const reqBanner = document.getElementById('wa-open-requests-banner');
+    if (reqBanner) reqBanner.hidden = activeChatFilter === 'requests';
+    const emptyReq = document.getElementById('wa-empty-requests');
+    if (emptyReq) emptyReq.hidden = !(activeChatFilter === 'requests' && reqShown === 0);
     const connSub = document.getElementById('wa-connected-subhead');
     if (connSub) {
       const anyConnVisible = [...waShell.querySelectorAll('.wa-connected-item')].some((el) => !el.hidden);
       connSub.hidden = !anyConnVisible;
     }
   };
+
+  const openRequestsBanner = document.getElementById('wa-open-requests-banner');
+  if (openRequestsBanner) {
+    openRequestsBanner.addEventListener('click', () => {
+      activeChatFilter = 'requests';
+      filterPills.forEach((p) => {
+        const on = p.dataset.waFilter === 'requests';
+        p.classList.toggle('is-active', on);
+        p.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      applyChatFilters();
+    });
+  }
 
   if (chatSearchInput) {
     chatSearchInput.addEventListener('input', applyChatFilters);
@@ -534,10 +559,20 @@ if (waShell) {
     });
   }
 
-  // Group Info Modal
+  // Group Info Modal & Add-member filter
   const groupInfoBtn = document.getElementById('wa-group-info-btn');
   const groupInfoModal = document.getElementById('wa-group-info-modal');
   const groupInfoClose = document.getElementById('wa-group-info-close');
+  const addMemberSearch = document.getElementById('wa-add-member-search');
+  if (addMemberSearch) {
+    addMemberSearch.addEventListener('input', () => {
+      const q = addMemberSearch.value.trim().toLowerCase();
+      document.querySelectorAll('.wa-add-member-row').forEach((row) => {
+        const name = row.dataset.memberName || '';
+        row.hidden = Boolean(q && !name.includes(q));
+      });
+    });
+  }
   if (groupInfoBtn && groupInfoModal) {
     groupInfoBtn.addEventListener('click', () => { groupInfoModal.hidden = false; });
     if (groupInfoClose) groupInfoClose.addEventListener('click', () => { groupInfoModal.hidden = true; });

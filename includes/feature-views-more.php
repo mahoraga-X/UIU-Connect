@@ -1013,6 +1013,10 @@ function feature_view_more(string $p, ?array $u): bool {
         }
 
         $q = db()->prepare("SELECT c.id, c.type, c.club_id,
+                COALESCE(c.require_member_approval, TRUE) AS require_member_approval,
+                cp.role AS my_group_role,
+                COALESCE(cp.is_muted, FALSE) AS is_muted,
+                COALESCE(cp.request_status, 'accepted') AS request_status,
                 peer.id AS peer_id,
                 CASE
                     WHEN c.type = 'group' THEN COALESCE(NULLIF(c.title, ''), 'Group chat')
@@ -1041,10 +1045,18 @@ function feature_view_more(string $p, ?array $u): bool {
                 LIMIT 1
             ) peer ON TRUE
             LEFT JOIN club_profiles cl ON cl.id = c.club_id
-            WHERE cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL
+            WHERE (cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL)
+              AND COALESCE(cp.request_status, 'accepted') <> 'declined'
             ORDER BY last_at DESC NULLS LAST, c.id DESC");
         $q->execute([$uid, $uid, $uid, $uid]);
         $convs = $q->fetchAll();
+
+        $msgRequestCount = 0;
+        foreach ($convs as $c) {
+            if (($c['type'] ?? '') === 'direct' && ($c['request_status'] ?? 'accepted') === 'pending') {
+                $msgRequestCount++;
+            }
+        }
 
         $contactsQ = db()->prepare("SELECT u.id, u.name, u.role,
                 (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online,
@@ -1162,6 +1174,9 @@ function feature_view_more(string $p, ?array $u): bool {
                 <button type="button" class="wa-pill is-active" data-wa-filter="all" aria-selected="true">All</button>
                 <button type="button" class="wa-pill" data-wa-filter="unread" aria-selected="false">Unread</button>
                 <button type="button" class="wa-pill" data-wa-filter="groups" aria-selected="false">Groups</button>
+                <button type="button" class="wa-pill" data-wa-filter="requests" aria-selected="false">
+                  Requests<?php if ($msgRequestCount > 0): ?><span class="wa-pill-badge"><?= $msgRequestCount ?></span><?php endif; ?>
+                </button>
                 <button type="button" class="wa-pill" data-wa-filter="clubs" aria-selected="false">Clubs</button>
               </div>
             </div>
@@ -1226,6 +1241,10 @@ function feature_view_more(string $p, ?array $u): bool {
                   </label>
                   <div class="wa-group-title-box">
                     <input type="text" name="title" id="wa-group-title-input" required maxlength="120" placeholder="Group name (e.g. CSE 410 Project Team)">
+                    <label class="wa-approval-check">
+                      <input type="checkbox" name="require_member_approval" value="1" checked>
+                      <span>Admin must approve new members</span>
+                    </label>
                     <small class="muted" id="wa-group-selected-count">Select connected people below (0 selected)</small>
                   </div>
                 </div>
@@ -1263,6 +1282,18 @@ function feature_view_more(string $p, ?array $u): bool {
             </div>
 
             <div class="wa-chat-list" id="wa-chat-list">
+              <?php if ($msgRequestCount > 0): ?>
+                <button type="button" id="wa-open-requests-banner" class="wa-req-banner">
+                  <span class="wa-avatar sm">📩</span>
+                  <span class="wa-chat-meta">
+                    <span class="wa-chat-top">
+                      <b>Message requests</b>
+                      <span class="wa-unread-pill"><?= $msgRequestCount ?></span>
+                    </span>
+                    <small class="wa-chat-preview">Messages from non-connected people</small>
+                  </span>
+                </button>
+              <?php endif; ?>
               <?php if (!$convs && !$connectedNewContacts): ?>
                 <div class="wa-side-empty">
                   <p>No chats yet</p>
@@ -1276,6 +1307,8 @@ function feature_view_more(string $p, ?array $u): bool {
                     $ctype = (string)($c['type'] ?? 'direct');
                     $isGroup = $ctype === 'group';
                     $isClub = $ctype === 'club_inquiry' || ($c['peer_role'] ?? '') === 'club';
+                    $isMsgRequest = ($ctype === 'direct' && ($c['request_status'] ?? 'accepted') === 'pending');
+                    $isMutedChat = filter_var($c['is_muted'] ?? false, FILTER_VALIDATE_BOOLEAN);
                     $peerOnline = filter_var($c['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
                     $hasGrpAvatar = filter_var($c['has_group_avatar'] ?? false, FILTER_VALIDATE_BOOLEAN);
                     $lastHasImage = filter_var($c['last_has_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -1298,7 +1331,10 @@ function feature_view_more(string $p, ?array $u): bool {
                      data-search="<?= e(strtolower((string)$c['peer_name'] . ' ' . ($c['peer_role'] ?? '') . ' ' . $lastBody)) ?>"
                      data-unread="<?= $unread > 0 ? '1' : '0' ?>"
                      data-group="<?= $isGroup ? '1' : '0' ?>"
-                     data-club="<?= $isClub ? '1' : '0' ?>">
+                     data-request="<?= $isMsgRequest ? '1' : '0' ?>"
+                     data-muted="<?= $isMutedChat ? '1' : '0' ?>"
+                     data-club="<?= $isClub ? '1' : '0' ?>"
+                     <?= $isMsgRequest ? 'hidden' : '' ?>>
                     <span class="wa-avatar">
                       <?php if ($isGroup && $hasGrpAvatar): ?>
                         <img class="wa-avatar-img" src="<?= e(conv_avatar_src('1', (int)$c['id'])) ?>" alt="<?= e($c['peer_name']) ?>">
@@ -1311,7 +1347,7 @@ function feature_view_more(string $p, ?array $u): bool {
                     </span>
                     <span class="wa-chat-meta">
                       <span class="wa-chat-top">
-                        <b><?= e($c['peer_name']) ?></b>
+                        <b><?= e($c['peer_name']) ?><?php if ($isMutedChat): ?> <span class="wa-muted-ico" title="Muted" aria-label="Muted">🔇</span><?php endif; ?></b>
                         <small class="wa-chat-time"><?= e($waShortTime($c['last_at'] ?? null)) ?></small>
                       </span>
                       <span class="wa-chat-bottom">
@@ -1322,12 +1358,17 @@ function feature_view_more(string $p, ?array $u): bool {
                           <?= e($previewText) ?>
                         </span>
                         <?php if ($unread > 0): ?>
-                          <span class="wa-unread-pill"><?= $unread ?></span>
+                          <span class="wa-unread-pill <?= $isMutedChat ? 'is-muted' : '' ?>"><?= $unread ?></span>
                         <?php endif; ?>
                       </span>
                     </span>
                   </a>
                 <?php endforeach; ?>
+
+                <div class="wa-side-empty" id="wa-empty-requests" hidden>
+                  <p>No message requests</p>
+                  <small>Messages from people you are not connected with will appear here.</small>
+                </div>
 
                 <?php if ($connectedNewContacts): ?>
                   <div class="wa-list-subhead" id="wa-connected-subhead">Connected · Start chatting</div>
@@ -1380,15 +1421,48 @@ function feature_view_more(string $p, ?array $u): bool {
                 $msgs = $m->fetchAll();
 
                 $groupMembers = [];
+                $pendingJoinReqs = [];
+                $eligibleAddMembers = [];
+                $isGroupAdmin = false;
+                $requireApproval = filter_var($activeConv['require_member_approval'] ?? true, FILTER_VALIDATE_BOOLEAN);
+                $isActiveMuted = filter_var($activeConv['is_muted'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                $isActiveMsgRequest = ($activeType === 'direct' && ($activeConv['request_status'] ?? 'accepted') === 'pending');
                 if ($activeType === 'group') {
-                    $gmQ = db()->prepare("SELECT u.id, u.name, u.role,
+                    $gmQ = db()->prepare("SELECT u.id, u.name, u.role, cp.role AS group_role,
                             (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online
                         FROM conversation_participants cp
                         JOIN users u ON u.id = cp.user_id
                         WHERE cp.conversation_id = ?
-                        ORDER BY is_online DESC, u.name ASC");
+                        ORDER BY CASE WHEN cp.role = 'admin' THEN 0 ELSE 1 END, is_online DESC, u.name ASC");
                     $gmQ->execute([$cid]);
                     $groupMembers = $gmQ->fetchAll();
+
+                    $inGroupIds = [];
+                    foreach ($groupMembers as $gmRow) {
+                        $inGroupIds[(int)$gmRow['id']] = true;
+                        if ((int)$gmRow['id'] === $uid && ($gmRow['group_role'] ?? 'member') === 'admin') {
+                            $isGroupAdmin = true;
+                        }
+                    }
+
+                    $jrQ = db()->prepare("SELECT r.id, r.target_user_id, r.invited_by_user_id, r.created_at,
+                            tu.name AS target_name, tu.role AS target_role, iu.name AS inviter_name
+                        FROM group_join_requests r
+                        JOIN users tu ON tu.id = r.target_user_id
+                        JOIN users iu ON iu.id = r.invited_by_user_id
+                        WHERE r.conversation_id = ? AND r.status = 'pending'
+                        ORDER BY r.created_at ASC");
+                    $jrQ->execute([$cid]);
+                    $pendingJoinReqs = $jrQ->fetchAll();
+
+                    $pendingTargetIds = [];
+                    foreach ($pendingJoinReqs as $pjr) {
+                        $pendingTargetIds[(int)$pjr['target_user_id']] = true;
+                    }
+                    $eligibleAddMembers = array_values(array_filter(
+                        $connectedContacts,
+                        static fn (array $cc): bool => !isset($inGroupIds[(int)$cc['id']]) && !isset($pendingTargetIds[(int)$cc['id']])
+                    ));
                 }
 
                 $activePeerOnline = filter_var($activeConv['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -1410,7 +1484,7 @@ function feature_view_more(string $p, ?array $u): bool {
                     <?php endif; ?>
                   </span>
                   <div class="wa-peer-info">
-                    <h2><?= e($activeConv['peer_name']) ?></h2>
+                    <h2><?= e($activeConv['peer_name']) ?><?php if ($isActiveMuted): ?> <span class="wa-muted-pill" title="Notifications muted">🔇 Muted</span><?php endif; ?></h2>
                     <small id="wa-peer-status" data-conv-type="<?= e($activeType) ?>" data-peer-role="<?= e(ucfirst((string)($activeConv['peer_role'] ?? ''))) ?>">
                       <?php if ($activeType === 'club_inquiry'): ?>
                         Club official inquiry
@@ -1425,12 +1499,27 @@ function feature_view_more(string $p, ?array $u): bool {
                   </div>
                 </div>
                 <div class="wa-head-actions">
+                  <form method="post" action="<?= url('messages') ?>" style="margin:0;">
+                    <?= csrf() ?>
+                    <input type="hidden" name="op" value="toggle_mute">
+                    <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                    <button type="submit" class="wa-icon-btn <?= $isActiveMuted ? 'is-muted-active' : '' ?>" title="<?= $isActiveMuted ? 'Unmute notifications' : 'Mute notifications' ?>" aria-label="<?= $isActiveMuted ? 'Unmute notifications' : 'Mute notifications' ?>">
+                      <?php if ($isActiveMuted): ?>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                      <?php else: ?>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                      <?php endif; ?>
+                    </button>
+                  </form>
                   <button type="button" id="wa-inchat-search-btn" class="wa-icon-btn" title="Search in chat" aria-label="Search in chat" aria-expanded="false">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                   </button>
                   <?php if ($activeType === 'group'): ?>
-                    <button type="button" id="wa-group-info-btn" class="wa-icon-btn" title="Group info &amp; photo" aria-label="Group info and settings">
+                    <button type="button" id="wa-group-info-btn" class="wa-icon-btn wa-info-btn" title="Group info, admins &amp; approvals" aria-label="Group info and settings">
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                      <?php if ($isGroupAdmin && $pendingJoinReqs): ?>
+                        <span class="wa-req-dot"><?= count($pendingJoinReqs) ?></span>
+                      <?php endif; ?>
                     </button>
                   <?php elseif ($activeType === 'direct' && !empty($activeConv['peer_id'])): ?>
                     <a class="wa-icon-btn" href="<?= url('profile', ['id' => (int)$activeConv['peer_id']]) ?>" title="View profile" aria-label="View profile">
@@ -1442,11 +1531,12 @@ function feature_view_more(string $p, ?array $u): bool {
 
               <?php if ($activeType === 'group'): ?>
                 <div id="wa-group-info-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="wa-group-info-title" hidden>
-                  <div class="up-report-card">
+                  <div class="up-report-card wa-group-modal-card">
                     <div class="up-report-head">
-                      <h3 id="wa-group-info-title">Group details &amp; members (<?= count($groupMembers) ?>)</h3>
+                      <h3 id="wa-group-info-title">Group details &amp; settings (<?= count($groupMembers) ?>)</h3>
                       <button type="button" class="up-report-close" id="wa-group-info-close" aria-label="Close group info">✕</button>
                     </div>
+
                     <form method="post" enctype="multipart/form-data" action="<?= url('messages') ?>" class="up-report-form" style="margin-bottom:14px;">
                       <?= csrf() ?>
                       <input type="hidden" name="op" value="update_group">
@@ -1461,28 +1551,193 @@ function feature_view_more(string $p, ?array $u): bool {
                         <button type="submit" class="button small">Save group info</button>
                       </div>
                     </form>
-                    <div class="wa-group-members-panel">
-                      <span class="eyebrow">MEMBERS</span>
+
+                    <div class="wa-group-toggles">
+                      <div class="list-row">
+                        <div>
+                          <strong>Notifications</strong>
+                          <small><?= $isActiveMuted ? 'Muted (hidden from unread alert badge)' : 'Unmuted (active alerts)' ?></small>
+                        </div>
+                        <form method="post" action="<?= url('messages') ?>">
+                          <?= csrf() ?>
+                          <input type="hidden" name="op" value="toggle_mute">
+                          <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                          <button type="submit" class="button small outline"><?= $isActiveMuted ? '🔔 Unmute' : '🔇 Mute' ?></button>
+                        </form>
+                      </div>
+
+                      <div class="list-row">
+                        <div>
+                          <strong>Member approval</strong>
+                          <small><?= $requireApproval ? 'ON — Admins must approve members added by non-admins' : 'OFF — Any member can add connected people' ?></small>
+                        </div>
+                        <?php if ($isGroupAdmin): ?>
+                          <form method="post" action="<?= url('messages') ?>">
+                            <?= csrf() ?>
+                            <input type="hidden" name="op" value="toggle_group_approval">
+                            <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                            <button type="submit" class="button small <?= $requireApproval ? 'outline' : '' ?>"><?= $requireApproval ? 'Turn OFF' : 'Turn ON' ?></button>
+                          </form>
+                        <?php else: ?>
+                          <span class="pill <?= $requireApproval ? 'active' : '' ?>"><?= $requireApproval ? 'Required' : 'Open' ?></span>
+                        <?php endif; ?>
+                      </div>
+                    </div>
+
+                    <?php if ($isGroupAdmin && $pendingJoinReqs): ?>
+                      <div class="wa-group-members-panel" style="margin-top:12px;">
+                        <span class="eyebrow">PENDING MEMBER APPROVALS (<?= count($pendingJoinReqs) ?>)</span>
+                        <div class="stack" style="margin-top:8px;">
+                          <?php foreach ($pendingJoinReqs as $pjr): ?>
+                            <div class="list-row">
+                              <div>
+                                <strong><a href="<?= url('profile', ['id' => $pjr['target_user_id']]) ?>"><?= e($pjr['target_name']) ?></a></strong>
+                                <small><?= e(ucfirst($pjr['target_role'])) ?> · Invited by <?= e($pjr['inviter_name']) ?></small>
+                              </div>
+                              <div class="inline-form">
+                                <form method="post" action="<?= url('messages') ?>">
+                                  <?= csrf() ?>
+                                  <input type="hidden" name="op" value="approve_group_member">
+                                  <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                                  <input type="hidden" name="target_id" value="<?= (int)$pjr['target_user_id'] ?>">
+                                  <button type="submit" class="button small">Approve</button>
+                                </form>
+                                <form method="post" action="<?= url('messages') ?>">
+                                  <?= csrf() ?>
+                                  <input type="hidden" name="op" value="reject_group_member">
+                                  <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                                  <input type="hidden" name="target_id" value="<?= (int)$pjr['target_user_id'] ?>">
+                                  <button type="submit" class="button small outline">Decline</button>
+                                </form>
+                              </div>
+                            </div>
+                          <?php endforeach; ?>
+                        </div>
+                      </div>
+                    <?php endif; ?>
+
+                    <?php if ($eligibleAddMembers): ?>
+                      <details class="wa-group-add-box" style="margin-top:12px;">
+                        <summary class="button small outline">+ Add connected members</summary>
+                        <form method="post" action="<?= url('messages') ?>" class="stack" style="margin-top:10px;">
+                          <?= csrf() ?>
+                          <input type="hidden" name="op" value="add_group_members">
+                          <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                          <input type="search" id="wa-add-member-search" placeholder="Search connected members..." aria-label="Search connected members to add">
+                          <div class="wa-add-member-list">
+                            <?php foreach ($eligibleAddMembers as $eam): ?>
+                              <label class="wa-group-member-row wa-add-member-row" data-member-name="<?= e(strtolower($eam['name'] . ' ' . $eam['role'])) ?>">
+                                <input type="checkbox" name="member_ids[]" value="<?= (int)$eam['id'] ?>">
+                                <span><?= e($eam['name']) ?> <small class="muted">(<?= e(ucfirst($eam['role'])) ?>)</small></span>
+                              </label>
+                            <?php endforeach; ?>
+                          </div>
+                          <button type="submit" class="button small">
+                            <?= ($requireApproval && !$isGroupAdmin) ? 'Submit for admin approval' : 'Add selected members' ?>
+                          </button>
+                        </form>
+                      </details>
+                    <?php endif; ?>
+
+                    <div class="wa-group-members-panel" style="margin-top:12px;">
+                      <span class="eyebrow">MEMBERS (<?= count($groupMembers) ?>)</span>
                       <div class="stack" style="margin-top:8px;">
                         <?php foreach ($groupMembers as $gm):
-                            $gmOnline = ((int)$gm['id'] === $uid) || filter_var($gm['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                            $gmId = (int)$gm['id'];
+                            $gmOnline = ($gmId === $uid) || filter_var($gm['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                            $gmIsAdmin = ($gm['group_role'] ?? 'member') === 'admin';
                             ?>
-                          <div class="list-row" data-gm-id="<?= (int)$gm['id'] ?>" data-gm-role="<?= e(ucfirst($gm['role'])) ?>">
+                          <div class="list-row" data-gm-id="<?= $gmId ?>" data-gm-role="<?= e(ucfirst($gm['role'])) ?>">
                             <div class="wa-chat-head-left">
                               <span class="wa-avatar sm">
                                 <?= e(mb_strtoupper(mb_substr($gm['name'], 0, 1))) ?>
                                 <span class="wa-presence-dot <?= $gmOnline ? 'is-online' : 'is-offline' ?>" aria-hidden="true"></span>
                               </span>
                               <div>
-                                <strong><a href="<?= url('profile', ['id' => $gm['id']]) ?>"><?= e($gm['name']) ?><?= (int)$gm['id'] === $uid ? ' (You)' : '' ?></a></strong>
+                                <strong>
+                                  <a href="<?= url('profile', ['id' => $gmId]) ?>"><?= e($gm['name']) ?><?= $gmId === $uid ? ' (You)' : '' ?></a>
+                                  <?php if ($gmIsAdmin): ?><span class="pill accent" style="margin-left:6px;">Admin</span><?php endif; ?>
+                                </strong>
                                 <small class="gm-sub"><?= e(ucfirst($gm['role'])) ?> · <?= $gmOnline ? 'online' : 'offline' ?></small>
                               </div>
                             </div>
-                            <span class="pill <?= $gmOnline ? 'active' : '' ?> gm-pill"><?= $gmOnline ? 'Online' : 'Offline' ?></span>
+                            <div class="inline-form">
+                              <span class="pill <?= $gmOnline ? 'active' : '' ?> gm-pill"><?= $gmOnline ? 'Online' : 'Offline' ?></span>
+                              <?php if ($isGroupAdmin && $gmId !== $uid): ?>
+                                <form method="post" action="<?= url('messages') ?>">
+                                  <?= csrf() ?>
+                                  <input type="hidden" name="op" value="set_group_member_role">
+                                  <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                                  <input type="hidden" name="target_id" value="<?= $gmId ?>">
+                                  <input type="hidden" name="member_role" value="<?= $gmIsAdmin ? 'member' : 'admin' ?>">
+                                  <button type="submit" class="button small outline" title="<?= $gmIsAdmin ? 'Remove admin' : 'Make admin' ?>"><?= $gmIsAdmin ? 'Demote' : 'Make admin' ?></button>
+                                </form>
+                                <form method="post" action="<?= url('messages') ?>" class="js-confirm-action"
+                                      data-confirm-title="Remove <?= e($gm['name']) ?>?"
+                                      data-confirm-message="They will be removed from <?= e($activeConv['peer_name']) ?> and will no longer see new messages."
+                                      data-confirm-ok="Remove"
+                                      data-confirm-tone="danger">
+                                  <?= csrf() ?>
+                                  <input type="hidden" name="op" value="remove_group_member">
+                                  <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                                  <input type="hidden" name="target_id" value="<?= $gmId ?>">
+                                  <button type="submit" class="button small danger-outline">Remove</button>
+                                </form>
+                              <?php endif; ?>
+                            </div>
                           </div>
                         <?php endforeach; ?>
                       </div>
                     </div>
+
+                    <div class="wa-group-leave-bar">
+                      <form method="post" action="<?= url('messages') ?>" class="js-confirm-action"
+                            data-confirm-title="Leave <?= e($activeConv['peer_name']) ?>?"
+                            data-confirm-message="You will leave this group chat and stop receiving its messages."
+                            data-confirm-ok="Leave group"
+                            data-confirm-tone="danger">
+                        <?= csrf() ?>
+                        <input type="hidden" name="op" value="leave_group">
+                        <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                        <button type="submit" class="button small danger-outline full">Leave group</button>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+              <?php endif; ?>
+
+              <?php if ($isActiveMsgRequest): ?>
+                <div class="wa-req-bar">
+                  <div>
+                    <strong>Message request from <?= e($activeConv['peer_name']) ?></strong>
+                    <small class="muted" style="display:block;">You are not connected on UIU Connect. Accept to move this chat to Chats, or delete it.</small>
+                  </div>
+                  <div class="inline-form">
+                    <form method="post" action="<?= url('messages') ?>">
+                      <?= csrf() ?>
+                      <input type="hidden" name="op" value="accept_request">
+                      <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                      <button type="submit" class="button small">Accept</button>
+                    </form>
+                    <form method="post" action="<?= url('messages') ?>">
+                      <?= csrf() ?>
+                      <input type="hidden" name="op" value="delete_request">
+                      <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                      <button type="submit" class="button small outline">Delete</button>
+                    </form>
+                    <?php if (!empty($activeConv['peer_id'])): ?>
+                      <form method="post" action="<?= url('network') ?>" class="js-confirm-action"
+                            data-confirm-title="Block <?= e($activeConv['peer_name']) ?>?"
+                            data-confirm-message="They will not be able to message you or view your profile."
+                            data-confirm-ok="Block"
+                            data-confirm-tone="danger">
+                        <?= csrf() ?>
+                        <input type="hidden" name="op" value="block">
+                        <input type="hidden" name="target_id" value="<?= (int)$activeConv['peer_id'] ?>">
+                        <input type="hidden" name="return_to" value="feed">
+                        <button type="submit" class="button small danger-outline">Block</button>
+                      </form>
+                    <?php endif; ?>
                   </div>
                 </div>
               <?php endif; ?>
@@ -1600,6 +1855,9 @@ function feature_view_more(string $p, ?array $u): bool {
           </section>
         </div>
         <?php
+        if (function_exists('render_post_modals')) {
+            render_post_modals();
+        }
         return true;
     }
 

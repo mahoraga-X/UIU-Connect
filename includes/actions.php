@@ -830,9 +830,10 @@ function extended_action(string $p): bool {
 
     if ($p === 'messages' && $op) {
         $u = require_login(true);
+        $uid = (int)$u['id'];
         if ($op === 'start_direct') {
             $other = (int)($_POST['target_id'] ?? 0);
-            if ($other === (int)$u['id'] || $other < 1) {
+            if ($other === $uid || $other < 1) {
                 throw new RuntimeException('Choose another member.');
             }
             $chkUser = db()->prepare("SELECT status FROM users WHERE id=? LIMIT 1");
@@ -841,7 +842,7 @@ function extended_action(string $p): bool {
                 throw new RuntimeException('That member is unavailable.');
             }
             $s = db()->prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)');
-            $s->execute([$u['id'], $other, $other, $u['id']]);
+            $s->execute([$uid, $other, $other, $uid]);
             if ($s->fetch()) {
                 throw new RuntimeException('Messaging is unavailable.');
             }
@@ -850,18 +851,35 @@ function extended_action(string $p): bool {
                 JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ?
                 WHERE c.type = 'direct'
                 ORDER BY c.id DESC LIMIT 1");
-            $existingQ->execute([$u['id'], $other]);
+            $existingQ->execute([$uid, $other]);
             $existingCid = (int)$existingQ->fetchColumn();
             if ($existingCid > 0) {
+                db()->prepare("UPDATE conversation_participants SET request_status='accepted' WHERE conversation_id=? AND user_id=?")
+                    ->execute([$existingCid, $uid]);
+                $connChk = db()->prepare("SELECT 1 FROM connections WHERE user_low_id=LEAST(CAST(? AS BIGINT),CAST(? AS BIGINT)) AND user_high_id=GREATEST(CAST(? AS BIGINT),CAST(? AS BIGINT)) AND status='accepted' LIMIT 1");
+                $connChk->execute([$uid, $other, $uid, $other]);
+                if (!$connChk->fetchColumn()) {
+                    $otherSent = db()->prepare('SELECT 1 FROM messages WHERE conversation_id=? AND sender_user_id=? LIMIT 1');
+                    $otherSent->execute([$existingCid, $other]);
+                    if (!$otherSent->fetchColumn()) {
+                        db()->prepare("UPDATE conversation_participants SET request_status='pending' WHERE conversation_id=? AND user_id=? AND last_read_at IS NULL")
+                            ->execute([$existingCid, $other]);
+                    }
+                }
                 go('messages', ['conversation_id' => $existingCid]);
             }
+            $connChk = db()->prepare("SELECT 1 FROM connections WHERE user_low_id=LEAST(CAST(? AS BIGINT),CAST(? AS BIGINT)) AND user_high_id=GREATEST(CAST(? AS BIGINT),CAST(? AS BIGINT)) AND status='accepted' LIMIT 1");
+            $connChk->execute([$uid, $other, $uid, $other]);
+            $targetReqStatus = $connChk->fetchColumn() ? 'accepted' : 'pending';
+
             $pdo = db();
             $pdo->beginTransaction();
             try {
                 $s = $pdo->prepare("INSERT INTO conversations(type,created_at,updated_at) VALUES('direct',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id");
                 $s->execute();
                 $cid = (int)$s->fetchColumn();
-                $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP),(?,?,NULL)')->execute([$cid, $u['id'], $cid, $other]);
+                $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,role,request_status,last_read_at) VALUES(?,?,'member','accepted',CURRENT_TIMESTAMP),(?,?,'member',?,NULL)")
+                    ->execute([$cid, $uid, $cid, $other, $targetReqStatus]);
                 $pdo->commit();
             } catch (Throwable $e) {
                 $pdo->rollBack();
@@ -877,7 +895,7 @@ function extended_action(string $p): bool {
             }
             $candidateIds = array_values(array_unique(array_filter(
                 array_map('intval', $rawIds),
-                static fn (int $mid): bool => $mid > 0 && $mid !== (int)$u['id']
+                static fn (int $mid): bool => $mid > 0 && $mid !== $uid
             )));
             if (!$candidateIds) {
                 throw new RuntimeException('Select at least one connected person to create a group chat.');
@@ -893,11 +911,12 @@ function extended_action(string $p): bool {
                   AND u.status = 'active'
                   AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))";
             $chkQ = db()->prepare($chkSql);
-            $chkQ->execute(array_merge([(int)$u['id'], (int)$u['id']], $candidateIds, [(int)$u['id'], (int)$u['id']]));
+            $chkQ->execute(array_merge([$uid, $uid], $candidateIds, [$uid, $uid]));
             $validMembers = array_map('intval', $chkQ->fetchAll(PDO::FETCH_COLUMN));
             if (!$validMembers) {
                 throw new RuntimeException('Group members must be active accepted connections.');
             }
+            $requireApproval = isset($_POST['require_member_approval']) ? ($_POST['require_member_approval'] !== '0') : true;
             $avatarPath = null;
             if (!empty($_FILES['group_photo']['name'])) {
                 $avatarPath = store_uploaded_image($_FILES['group_photo'], 'chat', 640);
@@ -905,17 +924,17 @@ function extended_action(string $p): bool {
             $pdo = db();
             $pdo->beginTransaction();
             try {
-                $s = $pdo->prepare("INSERT INTO conversations(type,title,avatar_path,created_by_user_id,created_at,updated_at) VALUES('group',?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id");
-                $s->execute([$title, $avatarPath, $u['id']]);
+                $s = $pdo->prepare("INSERT INTO conversations(type,title,avatar_path,created_by_user_id,require_member_approval,created_at,updated_at) VALUES('group',?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id");
+                $s->execute([$title, $avatarPath, $uid, $requireApproval ? '1' : '0']);
                 $cid = (int)$s->fetchColumn();
-                $pIns = $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP)');
-                $pIns->execute([$cid, $u['id']]);
-                $mIns = $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,NULL) ON CONFLICT DO NOTHING');
+                $pIns = $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,role,request_status,last_read_at) VALUES(?,?,'admin','accepted',CURRENT_TIMESTAMP)");
+                $pIns->execute([$cid, $uid]);
+                $mIns = $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,role,request_status,last_read_at) VALUES(?,?,'member','accepted',NULL) ON CONFLICT DO NOTHING");
                 foreach ($validMembers as $mid) {
                     $mIns->execute([$cid, $mid]);
                 }
                 $pdo->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
-                    ->execute([$cid, $u['id'], $u['name'] . ' created the group "' . $title . '"']);
+                    ->execute([$cid, $uid, $u['name'] . ' created the group "' . $title . '"']);
                 $pdo->commit();
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
@@ -923,12 +942,12 @@ function extended_action(string $p): bool {
                 }
                 throw $e;
             }
-            flash('Group chat "' . $title . '" created.');
+            flash('Group chat "' . $title . '" created. You are the group admin.');
             go('messages', ['conversation_id' => $cid]);
         } elseif ($op === 'update_group') {
             $cid = (int)($_POST['conversation_id'] ?? 0);
-            $chk = db()->prepare("SELECT c.id, c.title, c.avatar_path FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
-            $chk->execute([$cid, $u['id']]);
+            $chk = db()->prepare("SELECT c.id, c.title, c.avatar_path, cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
             $grp = $chk->fetch();
             if (!$grp) {
                 throw new RuntimeException('Group conversation not found or access denied.');
@@ -943,24 +962,265 @@ function extended_action(string $p): bool {
                 ->execute([$finalTitle, $finalAvatar, $cid]);
             flash('Group details updated.');
             go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'toggle_group_approval') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $chk = db()->prepare("SELECT c.require_member_approval, cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
+            $grp = $chk->fetch();
+            if (!$grp || ($grp['role'] ?? '') !== 'admin') {
+                throw new RuntimeException('Only group admins can change member approval settings.');
+            }
+            $currentlyOn = filter_var($grp['require_member_approval'] ?? true, FILTER_VALIDATE_BOOLEAN);
+            $nextOn = !$currentlyOn;
+            db()->prepare('UPDATE conversations SET require_member_approval=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+                ->execute([$nextOn ? '1' : '0', $cid]);
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                ->execute([$cid, $uid, $u['name'] . ' turned member approval ' . ($nextOn ? 'ON' : 'OFF')]);
+            flash('Member approval turned ' . ($nextOn ? 'ON' : 'OFF') . '.');
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'add_group_members') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $chk = db()->prepare("SELECT c.require_member_approval, cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
+            $grp = $chk->fetch();
+            if (!$grp) {
+                throw new RuntimeException('Group not found or access denied.');
+            }
+            $isAdmin = ($grp['role'] ?? '') === 'admin';
+            $requireApproval = filter_var($grp['require_member_approval'] ?? true, FILTER_VALIDATE_BOOLEAN);
+
+            $rawIds = $_POST['member_ids'] ?? [];
+            if (!is_array($rawIds)) {
+                $rawIds = [];
+            }
+            $candidateIds = array_values(array_unique(array_filter(
+                array_map('intval', $rawIds),
+                static fn (int $mid): bool => $mid > 0 && $mid !== $uid
+            )));
+            if (!$candidateIds) {
+                throw new RuntimeException('Choose at least one connected person to add.');
+            }
+            $inList = implode(',', array_fill(0, count($candidateIds), '?'));
+            $qValid = db()->prepare("SELECT u.id, u.name
+                FROM users u
+                JOIN connections c
+                  ON c.user_low_id = LEAST(CAST(? AS BIGINT), u.id)
+                 AND c.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
+                 AND c.status = 'accepted'
+                WHERE u.id IN ($inList)
+                  AND u.status = 'active'
+                  AND NOT EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id=? AND cp.user_id=u.id)
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))");
+            $qValid->execute(array_merge([$uid, $uid], $candidateIds, [$cid, $uid, $uid]));
+            $validUsers = $qValid->fetchAll();
+            if (!$validUsers) {
+                throw new RuntimeException('No eligible connected members were selected (they may already be in the group).');
+            }
+
+            if ($requireApproval && !$isAdmin) {
+                $reqIns = db()->prepare("INSERT INTO group_join_requests(conversation_id,target_user_id,invited_by_user_id,status,created_at,reviewed_by_user_id,reviewed_at)
+                    VALUES(?,?,?,'pending',CURRENT_TIMESTAMP,NULL,NULL)
+                    ON CONFLICT (conversation_id,target_user_id) DO UPDATE SET
+                        status='pending', invited_by_user_id=EXCLUDED.invited_by_user_id, created_at=CURRENT_TIMESTAMP, reviewed_by_user_id=NULL, reviewed_at=NULL");
+                foreach ($validUsers as $vu) {
+                    $reqIns->execute([$cid, (int)$vu['id'], $uid]);
+                }
+                flash(count($validUsers) === 1
+                    ? $validUsers[0]['name'] . ' was submitted for group admin approval.'
+                    : count($validUsers) . ' member requests submitted for group admin approval.');
+            } else {
+                $mIns = db()->prepare("INSERT INTO conversation_participants(conversation_id,user_id,role,request_status,last_read_at) VALUES(?,?,'member','accepted',NULL) ON CONFLICT DO NOTHING");
+                $reqUpd = db()->prepare("UPDATE group_join_requests SET status='approved', reviewed_by_user_id=?, reviewed_at=CURRENT_TIMESTAMP WHERE conversation_id=? AND target_user_id=?");
+                $names = [];
+                foreach ($validUsers as $vu) {
+                    $mIns->execute([$cid, (int)$vu['id']]);
+                    $reqUpd->execute([$uid, $cid, (int)$vu['id']]);
+                    $names[] = $vu['name'];
+                }
+                db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                    ->execute([$cid, $uid, $u['name'] . ' added ' . implode(', ', $names) . ' to the group']);
+                db()->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
+                flash(implode(', ', $names) . ' added to the group.');
+            }
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'approve_group_member' || $op === 'reject_group_member') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $targetId = (int)($_POST['target_id'] ?? 0);
+            $chk = db()->prepare("SELECT cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
+            if ($chk->fetchColumn() !== 'admin') {
+                throw new RuntimeException('Only group admins can review member requests.');
+            }
+            $rq = db()->prepare("SELECT r.id, u.name FROM group_join_requests r JOIN users u ON u.id=r.target_user_id WHERE r.conversation_id=? AND r.target_user_id=? AND r.status='pending' LIMIT 1");
+            $rq->execute([$cid, $targetId]);
+            $reqRow = $rq->fetch();
+            if (!$reqRow) {
+                throw new RuntimeException('Member request is no longer pending.');
+            }
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                if ($op === 'approve_group_member') {
+                    $pdo->prepare("UPDATE group_join_requests SET status='approved', reviewed_by_user_id=?, reviewed_at=CURRENT_TIMESTAMP WHERE id=?")
+                        ->execute([$uid, (int)$reqRow['id']]);
+                    $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,role,request_status,last_read_at) VALUES(?,?,'member','accepted',NULL) ON CONFLICT DO NOTHING")
+                        ->execute([$cid, $targetId]);
+                    $pdo->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                        ->execute([$cid, $uid, $u['name'] . ' approved ' . $reqRow['name'] . ' to join the group']);
+                    $pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
+                    flash($reqRow['name'] . ' joined the group.');
+                } else {
+                    $pdo->prepare("UPDATE group_join_requests SET status='rejected', reviewed_by_user_id=?, reviewed_at=CURRENT_TIMESTAMP WHERE id=?")
+                        ->execute([$uid, (int)$reqRow['id']]);
+                    flash('Declined ' . $reqRow['name'] . '\'s group request.');
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'set_group_member_role') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $targetId = (int)($_POST['target_id'] ?? 0);
+            $newRole = (string)($_POST['member_role'] ?? 'member');
+            if (!in_array($newRole, ['admin', 'member'], true)) {
+                throw new RuntimeException('Invalid group role.');
+            }
+            $chk = db()->prepare("SELECT cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
+            if ($chk->fetchColumn() !== 'admin') {
+                throw new RuntimeException('Only group admins can manage admin permissions.');
+            }
+            if ($newRole === 'member') {
+                $admCnt = (int)db()->query("SELECT COUNT(*) FROM conversation_participants WHERE conversation_id=" . (int)$cid . " AND role='admin' AND user_id<>" . (int)$targetId)->fetchColumn();
+                if ($admCnt < 1) {
+                    throw new RuntimeException('A group must keep at least one admin.');
+                }
+            }
+            $tQ = db()->prepare("SELECT u.name FROM conversation_participants cp JOIN users u ON u.id=cp.user_id WHERE cp.conversation_id=? AND cp.user_id=? LIMIT 1");
+            $tQ->execute([$cid, $targetId]);
+            $targetName = $tQ->fetchColumn();
+            if (!$targetName) {
+                throw new RuntimeException('Member is not in this group.');
+            }
+            db()->prepare('UPDATE conversation_participants SET role=? WHERE conversation_id=? AND user_id=?')
+                ->execute([$newRole, $cid, $targetId]);
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                ->execute([$cid, $uid, $u['name'] . ($newRole === 'admin' ? " made $targetName a group admin" : " removed admin role from $targetName")]);
+            flash($newRole === 'admin' ? "$targetName is now a group admin." : "Removed admin role from $targetName.");
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'remove_group_member') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $targetId = (int)($_POST['target_id'] ?? 0);
+            $chk = db()->prepare("SELECT cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
+            if ($chk->fetchColumn() !== 'admin') {
+                throw new RuntimeException('Only group admins can remove members.');
+            }
+            if ($targetId === $uid || $targetId < 1) {
+                throw new RuntimeException('Use Leave group to exit the group yourself.');
+            }
+            $tQ = db()->prepare("SELECT u.name FROM conversation_participants cp JOIN users u ON u.id=cp.user_id WHERE cp.conversation_id=? AND cp.user_id=? LIMIT 1");
+            $tQ->execute([$cid, $targetId]);
+            $targetName = $tQ->fetchColumn();
+            if (!$targetName) {
+                throw new RuntimeException('Member is not in this group.');
+            }
+            db()->prepare('DELETE FROM conversation_participants WHERE conversation_id=? AND user_id=?')->execute([$cid, $targetId]);
+            db()->prepare("DELETE FROM group_join_requests WHERE conversation_id=? AND target_user_id=?")->execute([$cid, $targetId]);
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                ->execute([$cid, $uid, $u['name'] . " removed $targetName from the group"]);
+            db()->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
+            flash("$targetName removed from the group.");
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'leave_group') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $chk = db()->prepare("SELECT cp.role FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $uid]);
+            $myRole = $chk->fetchColumn();
+            if (!$myRole) {
+                throw new RuntimeException('Group not found.');
+            }
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare('DELETE FROM conversation_participants WHERE conversation_id=? AND user_id=?')->execute([$cid, $uid]);
+                $remQ = $pdo->prepare('SELECT user_id, role FROM conversation_participants WHERE conversation_id=? ORDER BY joined_at ASC, user_id ASC');
+                $remQ->execute([$cid]);
+                $remaining = $remQ->fetchAll();
+                if (!$remaining) {
+                    $pdo->prepare('DELETE FROM conversations WHERE id=?')->execute([$cid]);
+                } else {
+                    $hasAdmin = false;
+                    foreach ($remaining as $rm) {
+                        if (($rm['role'] ?? '') === 'admin') {
+                            $hasAdmin = true;
+                            break;
+                        }
+                    }
+                    if (!$hasAdmin) {
+                        $pdo->prepare("UPDATE conversation_participants SET role='admin' WHERE conversation_id=? AND user_id=?")
+                            ->execute([$cid, (int)$remaining[0]['user_id']]);
+                    }
+                    $pdo->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                        ->execute([$cid, $uid, $u['name'] . ' left the group']);
+                    $pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+            flash('You left the group chat.');
+            go('messages');
+        } elseif ($op === 'toggle_mute') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $chk = db()->prepare('SELECT is_muted FROM conversation_participants WHERE conversation_id=? AND user_id=? LIMIT 1');
+            $chk->execute([$cid, $uid]);
+            $row = $chk->fetch();
+            if (!$row) {
+                throw new RuntimeException('Conversation not found.');
+            }
+            $nextMuted = !filter_var($row['is_muted'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            db()->prepare('UPDATE conversation_participants SET is_muted=? WHERE conversation_id=? AND user_id=?')
+                ->execute([$nextMuted ? '1' : '0', $cid, $uid]);
+            flash($nextMuted ? 'Notifications muted for this chat.' : 'Notifications unmuted for this chat.');
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'accept_request') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            db()->prepare("UPDATE conversation_participants SET request_status='accepted', last_read_at=CURRENT_TIMESTAMP WHERE conversation_id=? AND user_id=?")
+                ->execute([$cid, $uid]);
+            flash('Message request accepted. Moved to Chats.');
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'delete_request') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            db()->prepare("UPDATE conversation_participants SET request_status='declined', last_read_at=CURRENT_TIMESTAMP WHERE conversation_id=? AND user_id=?")
+                ->execute([$cid, $uid]);
+            flash('Message request removed.');
+            go('messages');
         } elseif ($op === 'club_inquiry') {
             $club = (int)($_POST['club_id'] ?? 0);
             $s = db()->prepare("INSERT INTO conversations(type,club_id,created_at) VALUES('club_inquiry',?,CURRENT_TIMESTAMP) RETURNING id");
             $s->execute([$club]);
             $cid = (int)$s->fetchColumn();
-            db()->prepare('INSERT INTO conversation_participants(conversation_id,user_id) VALUES(?,?)')->execute([$cid, $u['id']]);
-            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')->execute([$cid, $u['id'], txt('body', 2000)]);
+            db()->prepare('INSERT INTO conversation_participants(conversation_id,user_id) VALUES(?,?)')->execute([$cid, $uid]);
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')->execute([$cid, $uid, txt('body', 2000)]);
             flash('Inquiry sent to the club inbox.');
             go('messages', ['conversation_id' => $cid]);
         } elseif ($op === 'send') {
-            throttle('message:' . (int)$u['id'], 30, 60);
+            throttle('message:' . $uid, 30, 60);
             $cid = (int)($_POST['conversation_id'] ?? 0);
             $s = db()->prepare('SELECT c.type,c.club_id,cp.user_id FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND cp.user_id=?');
-            $s->execute([$cid, $u['id']]);
+            $s->execute([$cid, $uid]);
             $part = $s->fetch();
             if (!$part) {
                 $s = db()->prepare("SELECT c.club_id FROM conversations c JOIN club_representatives cr ON cr.club_id=c.club_id AND cr.user_id=? AND cr.role IN ('primary_admin','officer') WHERE c.id=? AND c.type='club_inquiry' AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active')");
-                $s->execute([$u['id'], $cid, $u['id']]);
+                $s->execute([$uid, $cid, $uid]);
                 $club = $s->fetchColumn();
                 if (!$club) {
                     throw new RuntimeException('You do not have access to that conversation.');
@@ -975,11 +1235,11 @@ function extended_action(string $p): bool {
                 throw new RuntimeException('Write a message or attach a picture.');
             }
             db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)')
-                ->execute([$cid, $u['id'], $bodyText, $attachmentPath]);
+                ->execute([$cid, $uid, $bodyText, $attachmentPath]);
             $pdo = db();
             $pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
-            $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP')
-                ->execute([$cid, $u['id']]);
+            $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,request_status,last_read_at) VALUES(?,?,'accepted',CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP, request_status='accepted'")
+                ->execute([$cid, $uid]);
             if ((int)($part['club_id'] ?? $club ?? 0) > 0) {
                 $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id) SELECT ?,user_id FROM club_representatives WHERE club_id=? AND role IN ('primary_admin','officer') ON CONFLICT DO NOTHING")
                     ->execute([$cid, (int)($part['club_id'] ?? $club ?? 0)]);
