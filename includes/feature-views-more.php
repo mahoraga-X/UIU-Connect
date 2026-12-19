@@ -1344,7 +1344,7 @@ function feature_view_more(string $p, ?array $u): bool {
                      data-muted="<?= $isMutedChat ? '1' : '0' ?>"
                      data-club="<?= $isClub ? '1' : '0' ?>"
                      <?= $isMsgRequest ? 'hidden' : '' ?>>
-                    <span class="wa-avatar">
+                    <span class="wa-avatar <?= ($isGroup && $hasGrpAvatar) ? 'has-avatar-img' : '' ?>">
                       <?php if ($isGroup && $hasGrpAvatar): ?>
                         <img class="wa-avatar-img" src="<?= e(conv_avatar_src('1', (int)$c['id'])) ?>" alt="<?= e($c['peer_name']) ?>">
                       <?php else: ?>
@@ -1482,7 +1482,7 @@ function feature_view_more(string $p, ?array $u): bool {
                   <a href="<?= url('messages') ?>" class="wa-icon-btn wa-back-mobile" aria-label="Back to all chats">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
                   </a>
-                  <span class="wa-avatar">
+                  <span class="wa-avatar <?= ($activeType === 'group' && $activeGrpAvatar) ? 'has-avatar-img' : '' ?>">
                     <?php if ($activeType === 'group' && $activeGrpAvatar): ?>
                       <img class="wa-avatar-img" src="<?= e(conv_avatar_src('1', $cid)) ?>" alt="<?= e($activeConv['peer_name']) ?>">
                     <?php else: ?>

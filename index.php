@@ -398,7 +398,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=35">
+  <link rel="stylesheet" href="assets/css/app.css?v=36">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -902,6 +902,6 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </a>
     </nav>
   <?php endif; ?>
-  <script src="assets/js/app.js?v=35" defer></script>
+  <script src="assets/js/app.js?v=36" defer></script>
 </body>
 </html>
