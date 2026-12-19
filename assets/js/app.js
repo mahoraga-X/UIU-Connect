@@ -601,6 +601,44 @@ if (waShell) {
     const imgPreviewRemove = document.getElementById('wa-img-preview-remove');
     let lastMsgId = Math.max(0, ...[...waFeed.querySelectorAll('[data-message-id]')].map((n) => Number(n.dataset.messageId) || 0));
 
+    const compressChatImage = (file) => new Promise((resolve) => {
+      if (!file || file.size <= 900000 || !file.type.startsWith('image/')) {
+        resolve(file);
+        return;
+      }
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const maxDim = 1400;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.max(1, Math.round(height * (maxDim / width)));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round(width * (maxDim / height)));
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(file); return; }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => {
+          if (blob && blob.size < file.size) {
+            resolve(new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }));
+          } else {
+            resolve(file);
+          }
+        }, 'image/jpeg', 0.82);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+
     const clearAttachedImage = () => {
       if (msgFileInput) msgFileInput.value = '';
       if (imgPreviewThumb) imgPreviewThumb.src = '';
@@ -749,6 +787,26 @@ if (waShell) {
             const tot = Number(j.data.group_member_count) || 0;
             const onCnt = Number(j.data.group_online_count) || 0;
             peerStatusEl.textContent = `${tot} members · ${onCnt} online`;
+            if (Array.isArray(j.data.group_members)) {
+              j.data.group_members.forEach((gm) => {
+                const row = document.querySelector(`[data-gm-id="${gm.id}"]`);
+                if (!row) return;
+                const gOn = Boolean(gm.is_online);
+                const gDot = row.querySelector('.wa-presence-dot');
+                const gSub = row.querySelector('.gm-sub');
+                const gPill = row.querySelector('.gm-pill');
+                const roleTxt = row.dataset.gmRole || '';
+                if (gDot) {
+                  gDot.classList.toggle('is-online', gOn);
+                  gDot.classList.toggle('is-offline', !gOn);
+                }
+                if (gSub) gSub.textContent = `${roleTxt} · ${gOn ? 'online' : 'offline'}`;
+                if (gPill) {
+                  gPill.textContent = gOn ? 'Online' : 'Offline';
+                  gPill.classList.toggle('active', gOn);
+                }
+              });
+            }
           }
         }
 
@@ -785,11 +843,12 @@ if (waShell) {
       try {
         let r;
         if (hasFile) {
+          const uploadFile = await compressChatImage(msgFileInput.files[0]);
           const fd = new FormData();
           fd.set('csrf', waCsrf);
           fd.set('conversation_id', String(convId));
           fd.set('body', text);
-          fd.set('image', msgFileInput.files[0]);
+          fd.set('image', uploadFile);
           r = await fetch('api/messages.php', {
             method: 'POST',
             credentials: 'same-origin',
@@ -807,7 +866,17 @@ if (waShell) {
             body: JSON.stringify({ conversation_id: convId, body: text, csrf: waCsrf }),
           });
         }
-        const j = await r.json();
+        if (r.status === 413) {
+          window.alert('Picture is too large for upload. Please choose a smaller image.');
+          return;
+        }
+        let j = null;
+        try {
+          j = await r.json();
+        } catch (_) {
+          window.alert('Could not send message right now. Please refresh and try again.');
+          return;
+        }
         if (j && j.success && j.data && j.data.message) {
           if (waMsgInput) {
             waMsgInput.value = '';

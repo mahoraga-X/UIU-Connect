@@ -128,7 +128,7 @@ try {
                 (peer.id IS NOT NULL AND peer.last_active_at IS NOT NULL AND peer.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS peer_is_online,
                 (c.type = 'group' AND c.avatar_path IS NOT NULL AND c.avatar_path <> '') AS has_group_avatar,
                 (SELECT COUNT(*) FROM conversation_participants cp_cnt WHERE cp_cnt.conversation_id = c.id) AS member_count,
-                (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND cp_on.user_id <> ? AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
+                (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
                 (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
                 (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_has_image,
                 (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
@@ -148,7 +148,7 @@ try {
             LEFT JOIN club_profiles cl ON cl.id = c.club_id
             WHERE cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL
             ORDER BY last_at DESC NULLS LAST, c.id DESC");
-        $q->execute([$uid, $uid, $uid, $uid, $uid]);
+        $q->execute([$uid, $uid, $uid, $uid]);
         $rows = $q->fetchAll();
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
@@ -195,6 +195,7 @@ try {
     $peerRole = '';
     $groupOnlineCount = 0;
     $groupMemberCount = 0;
+    $groupMembersStatus = [];
     if ($convType === 'direct') {
         $pSt = db()->prepare("SELECT u.role, (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online
             FROM conversation_participants cp
@@ -207,16 +208,21 @@ try {
             $peerIsOnline = filter_var($prRow['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
         }
     } elseif ($convType === 'group') {
-        $gSt = db()->prepare("SELECT
-                COUNT(*) AS total_cnt,
-                COUNT(*) FILTER (WHERE cp.user_id <> ? AND u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS online_cnt
+        $gmSt = db()->prepare("SELECT u.id, (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online
             FROM conversation_participants cp
             JOIN users u ON u.id = cp.user_id
             WHERE cp.conversation_id = ?");
-        $gSt->execute([$uid, $cid]);
-        if ($gRow = $gSt->fetch()) {
-            $groupMemberCount = (int)($gRow['total_cnt'] ?? 0);
-            $groupOnlineCount = (int)($gRow['online_cnt'] ?? 0);
+        $gmSt->execute([$cid]);
+        foreach ($gmSt->fetchAll() as $gmRow) {
+            $gmOn = filter_var($gmRow['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $groupMemberCount++;
+            if ($gmOn) {
+                $groupOnlineCount++;
+            }
+            $groupMembersStatus[] = [
+                'id' => (int)$gmRow['id'],
+                'is_online' => $gmOn,
+            ];
         }
     }
 
@@ -246,10 +252,13 @@ try {
         'peer_is_online' => $peerIsOnline,
         'group_member_count' => $groupMemberCount,
         'group_online_count' => $groupOnlineCount,
+        'group_members' => $groupMembersStatus,
         'peer_last_read_at' => $peerLastRead,
         'peer_last_read_ts' => $peerReadTs,
         'unread_total' => unread_messages_count($uid),
     ]);
+} catch (RuntimeException $e) {
+    msg_json(false, $e->getMessage(), null, 400);
 } catch (Throwable $e) {
-    msg_json(false, 'Could not load messages.', null, 500);
+    msg_json(false, 'Unable to send or sync messages right now. Please try again.', null, 500);
 }

@@ -1023,7 +1023,7 @@ function feature_view_more(string $p, ?array $u): bool {
                 (peer.id IS NOT NULL AND peer.last_active_at IS NOT NULL AND peer.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS peer_is_online,
                 (c.type = 'group' AND c.avatar_path IS NOT NULL AND c.avatar_path <> '') AS has_group_avatar,
                 (SELECT COUNT(*) FROM conversation_participants cp_cnt WHERE cp_cnt.conversation_id = c.id) AS member_count,
-                (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND cp_on.user_id <> ? AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
+                (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
                 (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
                 (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_has_image,
                 (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
@@ -1043,7 +1043,7 @@ function feature_view_more(string $p, ?array $u): bool {
             LEFT JOIN club_profiles cl ON cl.id = c.club_id
             WHERE cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL
             ORDER BY last_at DESC NULLS LAST, c.id DESC");
-        $q->execute([$uid, $uid, $uid, $uid, $uid]);
+        $q->execute([$uid, $uid, $uid, $uid]);
         $convs = $q->fetchAll();
 
         $contactsQ = db()->prepare("SELECT u.id, u.name, u.role,
@@ -1465,20 +1465,20 @@ function feature_view_more(string $p, ?array $u): bool {
                       <span class="eyebrow">MEMBERS</span>
                       <div class="stack" style="margin-top:8px;">
                         <?php foreach ($groupMembers as $gm):
-                            $gmOnline = filter_var($gm['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                            $gmOnline = ((int)$gm['id'] === $uid) || filter_var($gm['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
                             ?>
-                          <div class="list-row">
+                          <div class="list-row" data-gm-id="<?= (int)$gm['id'] ?>" data-gm-role="<?= e(ucfirst($gm['role'])) ?>">
                             <div class="wa-chat-head-left">
                               <span class="wa-avatar sm">
                                 <?= e(mb_strtoupper(mb_substr($gm['name'], 0, 1))) ?>
                                 <span class="wa-presence-dot <?= $gmOnline ? 'is-online' : 'is-offline' ?>" aria-hidden="true"></span>
                               </span>
                               <div>
-                                <strong><a href="<?= url('profile', ['id' => $gm['id']]) ?>"><?= e($gm['name']) ?></a></strong>
-                                <small><?= e(ucfirst($gm['role'])) ?> · <?= $gmOnline ? 'online' : 'offline' ?></small>
+                                <strong><a href="<?= url('profile', ['id' => $gm['id']]) ?>"><?= e($gm['name']) ?><?= (int)$gm['id'] === $uid ? ' (You)' : '' ?></a></strong>
+                                <small class="gm-sub"><?= e(ucfirst($gm['role'])) ?> · <?= $gmOnline ? 'online' : 'offline' ?></small>
                               </div>
                             </div>
-                            <span class="pill <?= $gmOnline ? 'active' : '' ?>"><?= $gmOnline ? 'Online' : 'Offline' ?></span>
+                            <span class="pill <?= $gmOnline ? 'active' : '' ?> gm-pill"><?= $gmOnline ? 'Online' : 'Offline' ?></span>
                           </div>
                         <?php endforeach; ?>
                       </div>
