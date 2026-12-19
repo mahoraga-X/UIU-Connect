@@ -1,6 +1,271 @@
 <?php
 declare(strict_types=1);
 
+function post_visibility_meta(string $vis): array {
+    if ($vis === 'connections_only') {
+        return ['label' => 'Connections', 'icon' => '👥'];
+    }
+    if ($vis === 'limited') {
+        return ['label' => 'Only me', 'icon' => '🔒'];
+    }
+    return ['label' => 'Public', 'icon' => '🌐'];
+}
+
+function render_post_more_menu(array $post, int $viewerId, string $returnTo = 'feed', int $profileId = 0): void {
+    $pid = (int)$post['id'];
+    $authorId = (int)($post['user_id'] ?? $profileId);
+    $isOwn = $authorId === $viewerId;
+    $isSaved = filter_var($post['is_saved'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    $isFav = filter_var($post['is_favorited'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    $vis = (string)($post['visibility'] ?? 'signed_in_users');
+    $ptype = (string)($post['post_type'] ?? 'general');
+    $contentRaw = (string)($post['content'] ?? '');
+    $authorName = (string)($post['name'] ?? 'this member');
+    ?>
+    <div class="post-more-wrap">
+      <button type="button" class="post-more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Post options">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="2"/>
+          <circle cx="12" cy="12" r="2"/>
+          <circle cx="19" cy="12" r="2"/>
+        </svg>
+      </button>
+      <div class="post-more-menu" role="menu" hidden>
+        <form method="post" action="<?= url('feed') ?>">
+          <?= csrf() ?>
+          <input type="hidden" name="op" value="toggle_save">
+          <input type="hidden" name="id" value="<?= $pid ?>">
+          <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+          <input type="hidden" name="profile_id" value="<?= $profileId ?>">
+          <button type="submit" role="menuitem" class="post-more-item">
+            <span class="post-more-ico" aria-hidden="true"><?= $isSaved ? '★' : '🔖' ?></span>
+            <span><?= $isSaved ? 'Unsave post' : 'Save post' ?></span>
+          </button>
+        </form>
+
+        <?php if ($isOwn): ?>
+          <button type="button" role="menuitem" class="post-more-item"
+                  data-post-edit="1"
+                  data-post-id="<?= $pid ?>"
+                  data-post-type="<?= e($ptype) ?>"
+                  data-post-content="<?= e($contentRaw) ?>"
+                  data-return-to="<?= e($returnTo) ?>"
+                  data-profile-id="<?= $profileId ?>">
+            <span class="post-more-ico" aria-hidden="true">✏️</span>
+            <span>Edit post</span>
+          </button>
+          <button type="button" role="menuitem" class="post-more-item"
+                  data-post-privacy="1"
+                  data-post-id="<?= $pid ?>"
+                  data-post-vis="<?= e($vis) ?>"
+                  data-return-to="<?= e($returnTo) ?>"
+                  data-profile-id="<?= $profileId ?>">
+            <span class="post-more-ico" aria-hidden="true">🔒</span>
+            <span>Edit privacy</span>
+          </button>
+          <form method="post" action="<?= url('feed') ?>">
+            <?= csrf() ?>
+            <input type="hidden" name="op" value="archive">
+            <input type="hidden" name="id" value="<?= $pid ?>">
+            <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+            <input type="hidden" name="profile_id" value="<?= $profileId ?>">
+            <button type="submit" role="menuitem" class="post-more-item">
+              <span class="post-more-ico" aria-hidden="true">🗄️</span>
+              <span>Move to archive</span>
+            </button>
+          </form>
+          <form method="post" action="<?= url('feed') ?>" class="js-confirm-action"
+                data-confirm-title="Delete this post?"
+                data-confirm-message="This permanently deletes the post along with all reactions and comments. If you only want to hide it from your profile and feed, choose Move to archive instead."
+                data-confirm-ok="Delete post"
+                data-confirm-tone="danger">
+            <?= csrf() ?>
+            <input type="hidden" name="op" value="delete_post">
+            <input type="hidden" name="id" value="<?= $pid ?>">
+            <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+            <input type="hidden" name="profile_id" value="<?= $profileId ?>">
+            <button type="submit" role="menuitem" class="post-more-item is-danger">
+              <span class="post-more-ico" aria-hidden="true">🗑️</span>
+              <span>Delete post</span>
+            </button>
+          </form>
+        <?php else: ?>
+          <button type="button" role="menuitem" class="post-more-item is-warn"
+                  data-post-report="1"
+                  data-post-id="<?= $pid ?>"
+                  data-post-author="<?= e($authorName) ?>"
+                  data-return-to="<?= e($returnTo) ?>"
+                  data-profile-id="<?= $profileId ?>">
+            <span class="post-more-ico" aria-hidden="true">⚑</span>
+            <span>Report post</span>
+          </button>
+          <form method="post" action="<?= url('feed') ?>">
+            <?= csrf() ?>
+            <input type="hidden" name="op" value="toggle_favorite">
+            <input type="hidden" name="id" value="<?= $pid ?>">
+            <input type="hidden" name="target_id" value="<?= $authorId ?>">
+            <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+            <input type="hidden" name="profile_id" value="<?= $profileId ?>">
+            <button type="submit" role="menuitem" class="post-more-item">
+              <span class="post-more-ico" aria-hidden="true"><?= $isFav ? '★' : '☆' ?></span>
+              <span><?= $isFav ? 'Remove from favorites' : 'Add user to favorites' ?></span>
+            </button>
+          </form>
+          <form method="post" action="<?= url('feed') ?>">
+            <?= csrf() ?>
+            <input type="hidden" name="op" value="mute_user">
+            <input type="hidden" name="id" value="<?= $pid ?>">
+            <input type="hidden" name="target_id" value="<?= $authorId ?>">
+            <input type="hidden" name="return_to" value="<?= e($returnTo) ?>">
+            <input type="hidden" name="profile_id" value="<?= $profileId ?>">
+            <button type="submit" role="menuitem" class="post-more-item is-warn">
+              <span class="post-more-ico" aria-hidden="true">⊘</span>
+              <span>Stop seeing post from this user</span>
+            </button>
+          </form>
+        <?php endif; ?>
+      </div>
+    </div>
+    <?php
+}
+
+function render_post_modals(): void {
+    static $rendered = false;
+    if ($rendered) {
+        return;
+    }
+    $rendered = true;
+    ?>
+    <div id="up-confirm-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="up-confirm-title" hidden>
+      <div class="up-report-card up-confirm-card">
+        <div class="up-report-head">
+          <h3 id="up-confirm-title">Confirm action</h3>
+          <button type="button" class="up-report-close" id="up-confirm-close" aria-label="Close confirmation dialog">✕</button>
+        </div>
+        <p id="up-confirm-msg" class="muted" style="margin:6px 0 16px;"></p>
+        <div class="up-report-actions">
+          <button type="button" class="button outline small" id="up-confirm-cancel">Cancel</button>
+          <button type="button" class="button small" id="up-confirm-proceed">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="post-edit-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="post-edit-title" hidden>
+      <div class="up-report-card">
+        <div class="up-report-head">
+          <h3 id="post-edit-title">Edit post</h3>
+          <button type="button" class="up-report-close" id="post-edit-close" aria-label="Close edit post dialog">✕</button>
+        </div>
+        <form method="post" action="<?= url('feed') ?>" class="up-report-form">
+          <?= csrf() ?>
+          <input type="hidden" name="op" value="edit_post">
+          <input type="hidden" name="id" id="post-edit-id" value="0">
+          <input type="hidden" name="return_to" id="post-edit-return" value="feed">
+          <input type="hidden" name="profile_id" id="post-edit-profile" value="0">
+          <label class="up-report-details">Category
+            <select name="post_type" id="post-edit-type">
+              <option value="general">General update</option>
+              <option value="project_update">Project update</option>
+              <option value="achievement">Milestone / Achievement</option>
+              <option value="question">Question</option>
+              <option value="opportunity">Opportunity</option>
+            </select>
+          </label>
+          <label class="up-report-details">Content
+            <textarea name="content" id="post-edit-content" rows="5" maxlength="4000" placeholder="Update your post text..."></textarea>
+          </label>
+          <div class="up-report-actions">
+            <button type="button" class="button outline small" id="post-edit-cancel">Cancel</button>
+            <button type="submit" class="button small">Save changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="post-privacy-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="post-privacy-title" hidden>
+      <div class="up-report-card">
+        <div class="up-report-head">
+          <h3 id="post-privacy-title">Edit post privacy</h3>
+          <button type="button" class="up-report-close" id="post-privacy-close" aria-label="Close privacy dialog">✕</button>
+        </div>
+        <p class="muted" style="margin:4px 0 0;">Choose who can view this post across UIU Connect.</p>
+        <form method="post" action="<?= url('feed') ?>" class="up-report-form">
+          <?= csrf() ?>
+          <input type="hidden" name="op" value="edit_privacy">
+          <input type="hidden" name="id" id="post-privacy-id" value="0">
+          <input type="hidden" name="return_to" id="post-privacy-return" value="feed">
+          <input type="hidden" name="profile_id" id="post-privacy-profile" value="0">
+          <div class="up-report-reasons">
+            <label class="up-report-option">
+              <input type="radio" name="visibility" value="signed_in_users" checked>
+              <div>
+                <strong>🌐 Public</strong>
+                <small class="muted" style="display:block;">Visible on your profile to any signed-in member and in your connections' feeds.</small>
+              </div>
+            </label>
+            <label class="up-report-option">
+              <input type="radio" name="visibility" value="connections_only">
+              <div>
+                <strong>👥 Connections</strong>
+                <small class="muted" style="display:block;">Visible only to your accepted UIU Connect connections.</small>
+              </div>
+            </label>
+            <label class="up-report-option">
+              <input type="radio" name="visibility" value="limited">
+              <div>
+                <strong>🔒 Only me (Private)</strong>
+                <small class="muted" style="display:block;">Visible only to you on your feed and profile Activity tab.</small>
+              </div>
+            </label>
+          </div>
+          <div class="up-report-actions">
+            <button type="button" class="button outline small" id="post-privacy-cancel">Cancel</button>
+            <button type="submit" class="button small">Save privacy</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="post-report-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="post-report-title" hidden>
+      <div class="up-report-card">
+        <div class="up-report-head">
+          <h3 id="post-report-title">Report post</h3>
+          <button type="button" class="up-report-close" id="post-report-close" aria-label="Close report post dialog">✕</button>
+        </div>
+        <p class="muted" style="margin:4px 0 0;">Tell administrators why this post violates UIU Connect campus guidelines.</p>
+        <form method="post" action="<?= url('feed') ?>" class="up-report-form">
+          <?= csrf() ?>
+          <input type="hidden" name="op" value="report">
+          <input type="hidden" name="id" id="post-report-id" value="0">
+          <input type="hidden" name="return_to" id="post-report-return" value="feed">
+          <input type="hidden" name="profile_id" id="post-report-profile" value="0">
+          <div class="up-report-reasons">
+            <?php foreach ([
+                'Spam or misleading promotion',
+                'Harassment or disrespectful conduct',
+                'Inappropriate or unsafe content',
+                'False information or impersonation',
+                'Academic dishonesty or plagiarism',
+            ] as $idx => $rOpt): ?>
+              <label class="up-report-option">
+                <input type="radio" name="reason" value="<?= e($rOpt) ?>" <?= $idx === 0 ? 'checked' : '' ?> required>
+                <span><?= e($rOpt) ?></span>
+              </label>
+            <?php endforeach; ?>
+          </div>
+          <label class="up-report-details">Additional context (optional)
+            <textarea name="details" rows="2" maxlength="300" placeholder="Add brief details for reviewers..."></textarea>
+          </label>
+          <div class="up-report-actions">
+            <button type="button" class="button outline small" id="post-report-cancel">Cancel</button>
+            <button type="submit" class="button small danger-outline">Submit report</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <?php
+}
+
 function feature_view(string $p, ?array $u): bool {
     if (!$u) {
         return false;
@@ -44,20 +309,35 @@ function feature_view(string $p, ?array $u): bool {
                     COALESCE(sp.program, ap.\"current_role\", fp.designation) AS subtitle,
                     (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
                     (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id) AS comment_count,
-                    EXISTS(SELECT 1 FROM post_likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?) AS liked_by_me
+                    EXISTS(SELECT 1 FROM post_likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?) AS liked_by_me,
+                    EXISTS(SELECT 1 FROM saved_posts spv WHERE spv.post_id = p.id AND spv.user_id = ?) AS is_saved,
+                    EXISTS(SELECT 1 FROM user_favorites ufv WHERE ufv.user_id = ? AND ufv.target_user_id = p.user_id) AS is_favorited
                 FROM posts p
                 JOIN users u ON u.id = p.user_id
                 LEFT JOIN student_profiles sp ON sp.user_id = u.id
                 LEFT JOIN alumni_profiles ap ON ap.user_id = u.id
                 LEFT JOIN faculty_profiles fp ON fp.user_id = u.id
                 WHERE p.status = 'published'
-                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))";
-        $params = [$uid, $uid, $uid];
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                  AND NOT EXISTS(SELECT 1 FROM user_feed_mutes ufm WHERE ufm.user_id = ? AND ufm.target_user_id = p.user_id)
+                  AND (
+                    p.user_id = ?
+                    OR (
+                      p.visibility IN ('signed_in_users', 'connections_only')
+                      AND EXISTS(
+                        SELECT 1 FROM connections c
+                        WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
+                          AND c.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
+                          AND c.status = 'accepted'
+                      )
+                    )
+                  )";
+        $params = [$uid, $uid, $uid, $uid, $uid, $uid, $uid, $uid, $uid];
         if ($filterType !== 'all') {
             $sql .= ' AND p.post_type = ?';
             $params[] = $filterType;
         }
-        $sql .= ' ORDER BY p.created_at DESC LIMIT 40';
+        $sql .= ' ORDER BY is_favorited DESC, p.created_at DESC LIMIT 40';
         $st = db()->prepare($sql);
         $st->execute($params);
         $rows = $st->fetchAll();
@@ -159,6 +439,11 @@ function feature_view(string $p, ?array $u): bool {
                         <option value="question">Question</option>
                         <option value="opportunity">Opportunity</option>
                       </select>
+                      <select name="visibility" aria-label="Post privacy">
+                        <option value="signed_in_users">🌐 Public</option>
+                        <option value="connections_only">👥 Connections</option>
+                        <option value="limited">🔒 Only me</option>
+                      </select>
                       <label class="file-chip">
                         <span>Attach image</span>
                         <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
@@ -195,23 +480,34 @@ function feature_view(string $p, ?array $u): bool {
             foreach ($rows as $r):
                 $postIdx++;
                 $liked = filter_var($r['liked_by_me'], FILTER_VALIDATE_BOOLEAN);
+                $isFavAuthor = (int)$r['user_id'] !== $uid && filter_var($r['is_favorited'] ?? false, FILTER_VALIDATE_BOOLEAN);
                 $postTypeLabel = $typeLabels[$r['post_type']] ?? status_label((string)$r['post_type']);
+                $visMeta = post_visibility_meta((string)($r['visibility'] ?? 'signed_in_users'));
                 ?>
               <article class="panel post-card" id="post-<?= (int)$r['id'] ?>">
                 <div class="post-head">
                   <div class="post-author">
                     <span class="avatar md"><?= e(mb_strtoupper(mb_substr($r['name'], 0, 1))) ?></span>
                     <div>
-                      <a class="post-author-name" href="<?= url('profile', ['id' => $r['user_id']]) ?>"><?= e($r['name']) ?></a>
+                      <div class="post-author-row">
+                        <a class="post-author-name" href="<?= url('profile', ['id' => $r['user_id']]) ?>"><?= e($r['name']) ?></a>
+                        <?php if ($isFavAuthor): ?>
+                          <span class="pill fav-pill" title="Favorite member">★ Favorite</span>
+                        <?php endif; ?>
+                      </div>
                       <span class="post-meta">
                         <?= e(ucfirst($r['role'])) ?>
                         <?= !empty($r['subtitle']) ? ' · ' . e($r['subtitle']) : '' ?>
                         <?= !empty($r['department']) ? ' · ' . e($r['department']) : '' ?>
                         · <?= e($r['created_at']) ?> UTC
+                        · <span title="Post privacy: <?= e($visMeta['label']) ?>"><?= $visMeta['icon'] ?> <?= e($visMeta['label']) ?></span>
                       </span>
                     </div>
                   </div>
-                  <span class="pill accent"><?= e($postTypeLabel) ?></span>
+                  <div class="post-head-right">
+                    <span class="pill accent"><?= e($postTypeLabel) ?></span>
+                    <?php render_post_more_menu($r, $uid, 'feed'); ?>
+                  </div>
                 </div>
 
                 <?php if (trim((string)$r['content']) !== ''): ?>
@@ -240,26 +536,6 @@ function feature_view(string $p, ?array $u): bool {
                     <a class="action-btn" href="#comment-box-<?= $r['id'] ?>">💬 Comment</a>
                     <a class="action-btn" href="<?= url('profile', ['id' => $r['user_id']]) ?>">👤 Portfolio</a>
                   </div>
-
-                  <?php if ((int)$r['user_id'] === $uid): ?>
-                    <form method="post" action="<?= url('feed') ?>">
-                      <?= csrf() ?>
-                      <input type="hidden" name="op" value="delete">
-                      <input type="hidden" name="id" value="<?= $r['id'] ?>">
-                      <button class="link-button">Archive</button>
-                    </form>
-                  <?php else: ?>
-                    <details>
-                      <summary class="link-button">Report</summary>
-                      <form method="post" action="<?= url('feed') ?>" class="inline-form" style="margin-top:8px;">
-                        <?= csrf() ?>
-                        <input type="hidden" name="op" value="report">
-                        <input type="hidden" name="id" value="<?= $r['id'] ?>">
-                        <input name="reason" required maxlength="500" placeholder="Reason for report">
-                        <button class="button small danger-outline">Submit</button>
-                      </form>
-                    </details>
-                  <?php endif; ?>
                 </div>
 
                 <?php
@@ -395,6 +671,7 @@ function feature_view(string $p, ?array $u): bool {
           </aside>
         </div>
         <?php
+        render_post_modals();
         return true;
     }
 
@@ -770,7 +1047,7 @@ function feature_view(string $p, ?array $u): bool {
         }
         $isOwner = $targetId === $viewerId;
 
-        $data = load_portfolio_data($targetId);
+        $data = load_portfolio_data($targetId, $viewerId);
         if (!$data || (!$isOwner && $data['user']['status'] !== 'active')) {
             echo '<section class="restricted"><h1>Portfolio unavailable</h1><p class="muted">This member profile could not be found.</p><a class="button" href="' . url('network') . '">Back to network</a></section>';
             return true;
@@ -1132,20 +1409,6 @@ function feature_view(string $p, ?array $u): bool {
                     <input type="hidden" name="target_id" value="<?= $owner['id'] ?>">
                     <button class="button full">Message <?= e(explode(' ', trim((string)$owner['name']))[0]) ?></button>
                   </form>
-
-                  <div id="up-confirm-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="up-confirm-title" hidden>
-                    <div class="up-report-card up-confirm-card">
-                      <div class="up-report-head">
-                        <h3 id="up-confirm-title">Confirm action</h3>
-                        <button type="button" class="up-report-close" id="up-confirm-close" aria-label="Close confirmation dialog">✕</button>
-                      </div>
-                      <p id="up-confirm-msg" class="muted" style="margin:6px 0 16px;"></p>
-                      <div class="up-report-actions">
-                        <button type="button" class="button outline small" id="up-confirm-cancel">Cancel</button>
-                        <button type="button" class="button small" id="up-confirm-proceed">Confirm</button>
-                      </div>
-                    </div>
-                  </div>
 
                   <div id="up-report-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="up-report-title" hidden>
                     <div class="up-report-card">
@@ -1693,6 +1956,11 @@ function feature_view(string $p, ?array $u): bool {
                           <option value="question">Question</option>
                           <option value="opportunity">Opportunity</option>
                         </select>
+                        <select name="visibility" aria-label="Post privacy">
+                          <option value="signed_in_users">🌐 Public</option>
+                          <option value="connections_only">👥 Connections</option>
+                          <option value="limited">🔒 Only me</option>
+                        </select>
                         <label class="file-chip">
                           <span>Attach image</span>
                           <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
@@ -1723,23 +1991,16 @@ function feature_view(string $p, ?array $u): bool {
                   ];
                   foreach ($data['activity_posts'] as $ap):
                       $apLabel = $actTypeLabels[$ap['post_type']] ?? status_label((string)$ap['post_type']);
+                      $apVis = post_visibility_meta((string)($ap['visibility'] ?? 'signed_in_users'));
+                      $apPayload = $ap + ['name' => $owner['name']];
                       ?>
                     <article class="up-work-card">
-                      <div class="up-work-meta" style="justify-content:space-between;width:100%;">
+                      <div class="up-work-meta" style="justify-content:space-between;width:100%;align-items:center;">
                         <div class="inline-form">
                           <span class="up-work-badge"><?= e($apLabel) ?></span>
-                          <span class="up-mono-tag"><?= e($ap['created_at']) ?> UTC</span>
+                          <span class="up-mono-tag"><?= e($ap['created_at']) ?> UTC · <?= $apVis['icon'] ?> <?= e($apVis['label']) ?></span>
                         </div>
-                        <?php if ($isOwner): ?>
-                          <form method="post" action="<?= url('feed') ?>">
-                            <?= csrf() ?>
-                            <input type="hidden" name="op" value="delete">
-                            <input type="hidden" name="return_to" value="profile">
-                            <input type="hidden" name="profile_id" value="<?= $owner['id'] ?>">
-                            <input type="hidden" name="id" value="<?= $ap['id'] ?>">
-                            <button class="link-button">Archive</button>
-                          </form>
-                        <?php endif; ?>
+                        <?php render_post_more_menu($apPayload, $viewerId, 'profile', (int)$owner['id']); ?>
                       </div>
 
                       <?php if (trim((string)$ap['content']) !== ''): ?>
@@ -2029,6 +2290,7 @@ function feature_view(string $p, ?array $u): bool {
           </main>
         </div>
         <?php
+        render_post_modals();
         return true;
     }
 
@@ -2166,6 +2428,40 @@ function feature_view(string $p, ?array $u): bool {
             ORDER BY b.created_at DESC");
         $blkStmt->execute([$uid]);
         $blockedUsers = $blkStmt->fetchAll();
+
+        $muteStmt = db()->prepare("SELECT m.target_user_id, m.created_at, u.name, u.role
+            FROM user_feed_mutes m
+            JOIN users u ON u.id = m.target_user_id
+            WHERE m.user_id = ?
+            ORDER BY m.created_at DESC");
+        $muteStmt->execute([$uid]);
+        $mutedFeedUsers = $muteStmt->fetchAll();
+
+        $favStmt = db()->prepare("SELECT f.target_user_id, f.created_at, u.name, u.role
+            FROM user_favorites f
+            JOIN users u ON u.id = f.target_user_id
+            WHERE f.user_id = ?
+            ORDER BY f.created_at DESC");
+        $favStmt->execute([$uid]);
+        $favoriteUsers = $favStmt->fetchAll();
+
+        $savedStmt = db()->prepare("SELECT s.post_id, s.created_at AS saved_at, p.content, p.post_type, p.user_id, u.name AS author_name
+            FROM saved_posts s
+            JOIN posts p ON p.id = s.post_id
+            JOIN users u ON u.id = p.user_id
+            WHERE s.user_id = ? AND p.status = 'published'
+            ORDER BY s.created_at DESC
+            LIMIT 25");
+        $savedStmt->execute([$uid]);
+        $savedPosts = $savedStmt->fetchAll();
+
+        $archStmt = db()->prepare("SELECT id, content, post_type, created_at
+            FROM posts
+            WHERE user_id = ? AND status = 'archived'
+            ORDER BY created_at DESC
+            LIMIT 25");
+        $archStmt->execute([$uid]);
+        $archivedPosts = $archStmt->fetchAll();
         ?>
         <section class="page-head">
           <div>
@@ -2322,6 +2618,122 @@ function feature_view(string $p, ?array $u): bool {
             </div>
           <?php endif; ?>
         </section>
+
+        <div class="two-col" style="margin-top:18px;">
+          <section class="panel stack">
+            <div>
+              <h2>Feed Preferences &amp; Muted Users (<?= count($mutedFeedUsers) ?>)</h2>
+              <p class="muted" style="margin:4px 0 0;">Members you chose "Stop seeing post from this user" remain hidden from your feed until you turn them back on here.</p>
+            </div>
+            <?php if (!$mutedFeedUsers): ?>
+              <p class="muted" style="margin:0;">You have not hidden posts from any members.</p>
+            <?php else: ?>
+              <div class="stack">
+                <?php foreach ($mutedFeedUsers as $mu): ?>
+                  <div class="list-row">
+                    <div>
+                      <strong><a href="<?= url('profile', ['id' => $mu['target_user_id']]) ?>"><?= e($mu['name']) ?></a></strong>
+                      <small><?= e(ucfirst($mu['role'])) ?> · Hidden <?= e(substr((string)$mu['created_at'], 0, 10)) ?></small>
+                    </div>
+                    <form method="post" action="<?= url('settings') ?>">
+                      <?= csrf() ?>
+                      <input type="hidden" name="op" value="unmute_user">
+                      <input type="hidden" name="target_id" value="<?= (int)$mu['target_user_id'] ?>">
+                      <button class="button small outline">Show posts again</button>
+                    </form>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
+
+            <div style="border-top:1px solid var(--line);padding-top:14px;">
+              <h3>Favorite Members (<?= count($favoriteUsers) ?>)</h3>
+              <p class="muted" style="margin:4px 0 10px;">Posts from favorite members are prioritized near the top of your feed.</p>
+              <?php if (!$favoriteUsers): ?>
+                <p class="muted" style="margin:0;">No favorite members yet.</p>
+              <?php else: ?>
+                <div class="stack">
+                  <?php foreach ($favoriteUsers as $fu): ?>
+                    <div class="list-row">
+                      <div>
+                        <strong><a href="<?= url('profile', ['id' => $fu['target_user_id']]) ?>"><?= e($fu['name']) ?></a></strong>
+                        <small><?= e(ucfirst($fu['role'])) ?> · Added <?= e(substr((string)$fu['created_at'], 0, 10)) ?></small>
+                      </div>
+                      <form method="post" action="<?= url('settings') ?>">
+                        <?= csrf() ?>
+                        <input type="hidden" name="op" value="remove_favorite">
+                        <input type="hidden" name="target_id" value="<?= (int)$fu['target_user_id'] ?>">
+                        <button class="button small outline">Remove</button>
+                      </form>
+                    </div>
+                  <?php endforeach; ?>
+                </div>
+              <?php endif; ?>
+            </div>
+          </section>
+
+          <section class="panel stack">
+            <div>
+              <h2>Saved Posts (<?= count($savedPosts) ?>)</h2>
+              <p class="muted" style="margin:4px 0 0;">Posts you bookmarked from your feed or member profiles.</p>
+            </div>
+            <?php if (!$savedPosts): ?>
+              <p class="muted" style="margin:0;">No saved posts yet.</p>
+            <?php else: ?>
+              <div class="stack">
+                <?php foreach ($savedPosts as $spItem):
+                    $snip = trim((string)$spItem['content']);
+                    if (mb_strlen($snip) > 95) {
+                        $snip = mb_substr($snip, 0, 92) . '...';
+                    }
+                    ?>
+                  <div class="list-row">
+                    <div>
+                      <strong><a href="<?= url('profile', ['id' => $spItem['user_id'], 'tab' => 'activity']) ?>"><?= e($spItem['author_name']) ?></a></strong>
+                      <small><?= e($snip !== '' ? $snip : 'Image update') ?> · Saved <?= e(substr((string)$spItem['saved_at'], 0, 10)) ?></small>
+                    </div>
+                    <form method="post" action="<?= url('settings') ?>">
+                      <?= csrf() ?>
+                      <input type="hidden" name="op" value="unsave_post">
+                      <input type="hidden" name="id" value="<?= (int)$spItem['post_id'] ?>">
+                      <button class="button small outline">Unsave</button>
+                    </form>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
+
+            <div style="border-top:1px solid var(--line);padding-top:14px;">
+              <h3>Archived Posts (<?= count($archivedPosts) ?>)</h3>
+              <p class="muted" style="margin:4px 0 10px;">Posts you moved to archive are hidden from others and can be restored here.</p>
+              <?php if (!$archivedPosts): ?>
+                <p class="muted" style="margin:0;">No archived posts.</p>
+              <?php else: ?>
+                <div class="stack">
+                  <?php foreach ($archivedPosts as $arItem):
+                      $snip = trim((string)$arItem['content']);
+                      if (mb_strlen($snip) > 95) {
+                          $snip = mb_substr($snip, 0, 92) . '...';
+                      }
+                      ?>
+                    <div class="list-row">
+                      <div>
+                        <strong><?= e(status_label((string)$arItem['post_type'])) ?></strong>
+                        <small><?= e($snip !== '' ? $snip : 'Archived image post') ?> · <?= e(substr((string)$arItem['created_at'], 0, 10)) ?></small>
+                      </div>
+                      <form method="post" action="<?= url('settings') ?>">
+                        <?= csrf() ?>
+                        <input type="hidden" name="op" value="unarchive_post">
+                        <input type="hidden" name="id" value="<?= (int)$arItem['id'] ?>">
+                        <button class="button small outline">Restore</button>
+                      </form>
+                    </div>
+                  <?php endforeach; ?>
+                </div>
+              <?php endif; ?>
+            </div>
+          </section>
+        </div>
         <?php
         return true;
     }

@@ -162,6 +162,28 @@ function extended_action(string $p): bool {
             $safePages = ['feed', 'network', 'profile', 'settings', 'help', 'jobs', 'collaboration', 'clubs', 'messages', 'events', 'notices', 'notifications', 'cv', 'applications'];
             go(in_array($nextPage, $safePages, true) ? $nextPage : 'feed');
         }
+        if ($op === 'unmute_user') {
+            $target = (int)($_POST['target_id'] ?? $id);
+            db()->prepare('DELETE FROM user_feed_mutes WHERE user_id=? AND target_user_id=?')->execute([$u['id'], $target]);
+            flash('Posts from that member will now appear in your feed again.');
+            go('settings');
+        }
+        if ($op === 'remove_favorite') {
+            $target = (int)($_POST['target_id'] ?? $id);
+            db()->prepare('DELETE FROM user_favorites WHERE user_id=? AND target_user_id=?')->execute([$u['id'], $target]);
+            flash('Removed member from favorites.');
+            go('settings');
+        }
+        if ($op === 'unsave_post') {
+            db()->prepare('DELETE FROM saved_posts WHERE user_id=? AND post_id=?')->execute([$u['id'], $id]);
+            flash('Removed post from saved items.');
+            go('settings');
+        }
+        if ($op === 'unarchive_post') {
+            db()->prepare("UPDATE posts SET status='published' WHERE id=? AND user_id=? AND status='archived'")->execute([$id, $u['id']]);
+            flash('Post restored from archive.');
+            go('settings');
+        }
     }
 
     if ($p === 'profile' && $op === 'item_add') {
@@ -368,16 +390,113 @@ function extended_action(string $p): bool {
             }
             notify_mentions($commentText, (int)$u['id'], (string)$u['name'], 'post', $id, $owner);
         } elseif ($op === 'report') {
+            $reason = txt('reason', 200);
+            $details = txt('details', 1000, false);
+            $fullReason = $details !== '' ? ($reason . ' — ' . $details) : $reason;
             db()->prepare("INSERT INTO post_reports(post_id,reporter_id,reason,status,created_at) VALUES(?,?,?,'open',CURRENT_TIMESTAMP)")
-                ->execute([$id, $u['id'], txt('reason', 500)]);
-        } elseif ($op === 'delete') {
+                ->execute([$id, $u['id'], mb_substr($fullReason, 0, 500)]);
+            flash('Thank you. The post has been reported for moderation review.');
+        } elseif ($op === 'toggle_save') {
+            $chk = db()->prepare('SELECT 1 FROM saved_posts WHERE user_id=? AND post_id=?');
+            $chk->execute([$u['id'], $id]);
+            if ($chk->fetchColumn()) {
+                db()->prepare('DELETE FROM saved_posts WHERE user_id=? AND post_id=?')->execute([$u['id'], $id]);
+                flash('Post removed from your saved items.');
+            } else {
+                db()->prepare("INSERT INTO saved_posts(user_id,post_id,created_at) SELECT ?,id,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published' ON CONFLICT DO NOTHING")
+                    ->execute([$u['id'], $id]);
+                flash('Post saved.');
+            }
+        } elseif ($op === 'edit_post') {
+            $ownQ = db()->prepare('SELECT image_path FROM posts WHERE id=? AND user_id=? LIMIT 1');
+            $ownQ->execute([$id, $u['id']]);
+            $hasImage = trim((string)$ownQ->fetchColumn()) !== '';
+            $newContent = txt('content', 4000, false);
+            if ($newContent === '' && !$hasImage) {
+                throw new RuntimeException('Post cannot be empty without an image.');
+            }
+            $postType = (string)($_POST['post_type'] ?? 'general');
+            if (!in_array($postType, ['general', 'project_update', 'achievement', 'question', 'opportunity'], true)) {
+                $postType = 'general';
+            }
+            db()->prepare('UPDATE posts SET content=?, post_type=? WHERE id=? AND user_id=?')
+                ->execute([$newContent, $postType, $id, $u['id']]);
+            flash('Post updated.');
+        } elseif ($op === 'edit_privacy') {
+            $vis = (string)($_POST['visibility'] ?? 'signed_in_users');
+            if (!in_array($vis, ['signed_in_users', 'connections_only', 'limited'], true)) {
+                throw new RuntimeException('Invalid post privacy setting.');
+            }
+            db()->prepare('UPDATE posts SET visibility=? WHERE id=? AND user_id=?')->execute([$vis, $id, $u['id']]);
+            flash('Post privacy updated.');
+        } elseif ($op === 'archive' || $op === 'delete') {
             db()->prepare("UPDATE posts SET status='archived' WHERE id=? AND user_id=?")->execute([$id, $u['id']]);
+            flash('Post moved to archive.');
+        } elseif ($op === 'delete_post') {
+            $ownChk = db()->prepare('SELECT image_path FROM posts WHERE id=? AND user_id=? LIMIT 1');
+            $ownChk->execute([$id, $u['id']]);
+            $imgPath = $ownChk->fetchColumn();
+            if ($imgPath === false) {
+                throw new RuntimeException('You can only delete your own posts.');
+            }
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare('DELETE FROM post_likes WHERE post_id=?')->execute([$id]);
+                $pdo->prepare('DELETE FROM post_comments WHERE post_id=?')->execute([$id]);
+                $pdo->prepare('DELETE FROM post_reports WHERE post_id=?')->execute([$id]);
+                $pdo->prepare('DELETE FROM saved_posts WHERE post_id=?')->execute([$id]);
+                $pdo->prepare('DELETE FROM posts WHERE id=? AND user_id=?')->execute([$id, $u['id']]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+            if (is_string($imgPath) && $imgPath !== '' && !str_starts_with($imgPath, 'data:image/') && !str_contains($imgPath, '/')) {
+                $localImg = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'feed' . DIRECTORY_SEPARATOR . basename($imgPath);
+                if (is_file($localImg)) {
+                    @unlink($localImg);
+                }
+            }
+            flash('Post permanently deleted.');
+        } elseif ($op === 'toggle_favorite') {
+            $targetUser = (int)($_POST['target_id'] ?? 0);
+            if ($targetUser <= 0 || $targetUser === (int)$u['id']) {
+                throw new RuntimeException('Choose another member.');
+            }
+            $chk = db()->prepare('SELECT 1 FROM user_favorites WHERE user_id=? AND target_user_id=?');
+            $chk->execute([$u['id'], $targetUser]);
+            if ($chk->fetchColumn()) {
+                db()->prepare('DELETE FROM user_favorites WHERE user_id=? AND target_user_id=?')->execute([$u['id'], $targetUser]);
+                flash('Removed user from favorites.');
+            } else {
+                db()->prepare('INSERT INTO user_favorites(user_id,target_user_id,created_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING')
+                    ->execute([$u['id'], $targetUser]);
+                flash('Added user to favorites.');
+            }
+        } elseif ($op === 'mute_user') {
+            $targetUser = (int)($_POST['target_id'] ?? 0);
+            if ($targetUser <= 0 || $targetUser === (int)$u['id']) {
+                throw new RuntimeException('Choose another member.');
+            }
+            db()->prepare('INSERT INTO user_feed_mutes(user_id,target_user_id,created_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING')
+                ->execute([$u['id'], $targetUser]);
+            flash('You will no longer see posts from this user in your feed. Re-enable anytime in Settings and privacy.');
+        } elseif ($op === 'unmute_user') {
+            $targetUser = (int)($_POST['target_id'] ?? 0);
+            db()->prepare('DELETE FROM user_feed_mutes WHERE user_id=? AND target_user_id=?')->execute([$u['id'], $targetUser]);
+            flash('Posts from this user are visible again.');
         } else {
             return false;
         }
-        flash('Feed updated.');
-        if (($_POST['return_to'] ?? '') === 'profile') {
+        $returnTo = (string)($_POST['return_to'] ?? '');
+        if ($returnTo === 'profile') {
             go('profile', ['id' => (int)($_POST['profile_id'] ?? $u['id']), 'tab' => 'activity']);
+        }
+        if ($returnTo === 'settings') {
+            go('settings');
         }
         go('feed');
     }

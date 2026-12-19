@@ -1270,6 +1270,125 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
 })();
 
 // ---------------------------------------------------------------------------
+// Post 3-Dot Menu (Save, Edit, Privacy, Archive, Delete, Report, Fav, Mute)
+// ---------------------------------------------------------------------------
+(() => {
+  const editModal = document.getElementById('post-edit-modal');
+  const privacyModal = document.getElementById('post-privacy-modal');
+  const reportModal = document.getElementById('post-report-modal');
+
+  const closeAllPostMenus = (exceptMenu = null) => {
+    document.querySelectorAll('.post-more-menu').forEach((m) => {
+      if (m !== exceptMenu && !m.hidden) {
+        m.hidden = true;
+        const wrap = m.closest('.post-more-wrap');
+        const btn = wrap ? wrap.querySelector('.post-more-btn') : null;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  };
+
+  const closeModals = () => {
+    if (editModal) editModal.hidden = true;
+    if (privacyModal) privacyModal.hidden = true;
+    if (reportModal) reportModal.hidden = true;
+  };
+
+  document.addEventListener('click', (e) => {
+    const moreBtn = e.target.closest('.post-more-btn');
+    if (moreBtn) {
+      e.stopPropagation();
+      const wrap = moreBtn.closest('.post-more-wrap');
+      const menu = wrap ? wrap.querySelector('.post-more-menu') : null;
+      if (!menu) return;
+      const willOpen = menu.hidden;
+      closeAllPostMenus(menu);
+      menu.hidden = !willOpen;
+      moreBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      return;
+    }
+
+    const editTrigger = e.target.closest('[data-post-edit="1"]');
+    if (editTrigger && editModal) {
+      closeAllPostMenus();
+      const idEl = document.getElementById('post-edit-id');
+      const typeEl = document.getElementById('post-edit-type');
+      const contentEl = document.getElementById('post-edit-content');
+      const retEl = document.getElementById('post-edit-return');
+      const profEl = document.getElementById('post-edit-profile');
+      if (idEl) idEl.value = editTrigger.dataset.postId || '0';
+      if (typeEl) typeEl.value = editTrigger.dataset.postType || 'general';
+      if (contentEl) contentEl.value = editTrigger.dataset.postContent || '';
+      if (retEl) retEl.value = editTrigger.dataset.returnTo || 'feed';
+      if (profEl) profEl.value = editTrigger.dataset.profileId || '0';
+      editModal.hidden = false;
+      if (contentEl) contentEl.focus();
+      return;
+    }
+
+    const privTrigger = e.target.closest('[data-post-privacy="1"]');
+    if (privTrigger && privacyModal) {
+      closeAllPostMenus();
+      const idEl = document.getElementById('post-privacy-id');
+      const retEl = document.getElementById('post-privacy-return');
+      const profEl = document.getElementById('post-privacy-profile');
+      const vis = privTrigger.dataset.postVis || 'signed_in_users';
+      if (idEl) idEl.value = privTrigger.dataset.postId || '0';
+      if (retEl) retEl.value = privTrigger.dataset.returnTo || 'feed';
+      if (profEl) profEl.value = privTrigger.dataset.profileId || '0';
+      privacyModal.querySelectorAll('input[name="visibility"]').forEach((r) => {
+        r.checked = r.value === vis;
+      });
+      privacyModal.hidden = false;
+      return;
+    }
+
+    const repTrigger = e.target.closest('[data-post-report="1"]');
+    if (repTrigger && reportModal) {
+      closeAllPostMenus();
+      const idEl = document.getElementById('post-report-id');
+      const retEl = document.getElementById('post-report-return');
+      const profEl = document.getElementById('post-report-profile');
+      const titleEl = document.getElementById('post-report-title');
+      if (idEl) idEl.value = repTrigger.dataset.postId || '0';
+      if (retEl) retEl.value = repTrigger.dataset.returnTo || 'feed';
+      if (profEl) profEl.value = repTrigger.dataset.profileId || '0';
+      if (titleEl) {
+        const author = repTrigger.dataset.postAuthor || 'member';
+        titleEl.textContent = `Report ${author}'s post`;
+      }
+      reportModal.hidden = false;
+      const firstRadio = reportModal.querySelector('input[type="radio"]');
+      if (firstRadio) firstRadio.focus();
+      return;
+    }
+
+    if (
+      e.target.closest('#post-edit-close, #post-edit-cancel')
+      || e.target === editModal
+      || e.target.closest('#post-privacy-close, #post-privacy-cancel')
+      || e.target === privacyModal
+      || e.target.closest('#post-report-close, #post-report-cancel')
+      || e.target === reportModal
+    ) {
+      closeModals();
+      return;
+    }
+
+    if (!e.target.closest('.post-more-wrap')) {
+      closeAllPostMenus();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAllPostMenus();
+      closeModals();
+    }
+  });
+})();
+
+// ---------------------------------------------------------------------------
 // Real-Time Connection Request & Acceptance Sync (Network + Profile)
 // ---------------------------------------------------------------------------
 (() => {

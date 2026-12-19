@@ -219,6 +219,10 @@ function handle_action(string $p): void {
             if (!in_array($postType, ['general', 'project_update', 'achievement', 'question', 'opportunity'], true)) {
                 $postType = 'general';
             }
+            $visibility = (string)($_POST['visibility'] ?? 'signed_in_users');
+            if (!in_array($visibility, ['signed_in_users', 'connections_only', 'limited'], true)) {
+                $visibility = 'signed_in_users';
+            }
             $image = null;
             if (!empty($_FILES['image']['name'])) {
                 $f = $_FILES['image'];
@@ -272,8 +276,8 @@ function handle_action(string $p): void {
                 throw new RuntimeException('Write an update or attach an image.');
             }
             try {
-                $pIns = db()->prepare("INSERT INTO posts(user_id,content,image_path,post_type,visibility,status,created_at) VALUES(?,?,?,?,'signed_in_users','published',CURRENT_TIMESTAMP) RETURNING id");
-                $pIns->execute([$u['id'], $content, $image, $postType]);
+                $pIns = db()->prepare("INSERT INTO posts(user_id,content,image_path,post_type,visibility,status,created_at) VALUES(?,?,?,?,?,'published',CURRENT_TIMESTAMP) RETURNING id");
+                $pIns->execute([$u['id'], $content, $image, $postType, $visibility]);
                 $newPostId = (int)$pIns->fetchColumn();
                 if ($newPostId > 0 && $content !== '') {
                     notify_mentions($content, (int)$u['id'], (string)$u['name'], 'post', $newPostId);
@@ -385,7 +389,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=30">
+  <link rel="stylesheet" href="assets/css/app.css?v=31">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">

@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 /** Load all portfolio and CV sections for a given user ID. */
-function load_portfolio_data(int $userId): ?array {
+function load_portfolio_data(int $userId, int $viewerId = 0): ?array {
+    $effViewer = $viewerId > 0 ? $viewerId : $userId;
     $stmt = db()->prepare(
         "SELECT
             u.id, u.name, u.email, u.role, u.status,
@@ -23,17 +24,33 @@ function load_portfolio_data(int $userId): ?array {
             (SELECT COUNT(*) FROM connections WHERE (user_low_id = u.id OR user_high_id = u.id) AND status = 'accepted') AS connections_count,
             (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND status = 'published') AS posts_count,
             COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
-                SELECT p.id, p.content,
+                SELECT p.id, p.user_id, p.content,
                        CASE
                            WHEN p.image_path IS NULL OR p.image_path = '' THEN ''
                            WHEN LEFT(p.image_path, 11) = 'data:image/' THEN 'api/media.php?post=' || p.id
                            ELSE p.image_path
                        END AS image_path,
-                       p.post_type, p.created_at,
+                       p.post_type, p.visibility, p.created_at,
                        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
-                       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'visible') AS comment_count
+                       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'visible') AS comment_count,
+                       EXISTS(SELECT 1 FROM saved_posts spv WHERE spv.post_id = p.id AND spv.user_id = CAST(? AS BIGINT)) AS is_saved,
+                       EXISTS(SELECT 1 FROM user_favorites ufv WHERE ufv.user_id = CAST(? AS BIGINT) AND ufv.target_user_id = p.user_id) AS is_favorited,
+                       EXISTS(SELECT 1 FROM user_feed_mutes ufm WHERE ufm.user_id = CAST(? AS BIGINT) AND ufm.target_user_id = p.user_id) AS is_muted
                 FROM posts p
                 WHERE p.user_id = u.id AND p.status = 'published'
+                  AND (
+                    u.id = CAST(? AS BIGINT)
+                    OR p.visibility = 'signed_in_users'
+                    OR (
+                      p.visibility = 'connections_only'
+                      AND EXISTS(
+                        SELECT 1 FROM connections cx
+                        WHERE cx.user_low_id = LEAST(CAST(? AS BIGINT), u.id)
+                          AND cx.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
+                          AND cx.status = 'accepted'
+                      )
+                    )
+                  )
                 ORDER BY p.created_at DESC LIMIT 30
             ) t), '[]'::json) AS activity_json,
             COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
@@ -63,7 +80,7 @@ function load_portfolio_data(int $userId): ?array {
          WHERE u.id = ?
          LIMIT 1"
     );
-    $stmt->execute([$userId]);
+    $stmt->execute([$effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $userId]);
     $row = $stmt->fetch();
     if (!$row) {
         return null;
