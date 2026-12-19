@@ -33,7 +33,13 @@ function feature_view(string $p, ?array $u): bool {
         $myConnections = (int)($railRow['my_connections'] ?? 0);
         $myPosts = (int)($railRow['my_posts'] ?? 0);
 
-        $sql = "SELECT p.*, u.name, u.role,
+        $sql = "SELECT p.id, p.user_id, p.content, p.post_type, p.visibility, p.status, p.created_at,
+                    CASE
+                        WHEN p.image_path IS NULL OR p.image_path = '' THEN ''
+                        WHEN LEFT(p.image_path, 11) = 'data:image/' THEN 'api/media.php?post=' || p.id
+                        ELSE p.image_path
+                    END AS image_path,
+                    u.name, u.role,
                     COALESCE(sp.department, ap.department, fp.department) AS department,
                     COALESCE(sp.program, ap.\"current_role\", fp.designation) AS subtitle,
                     (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
@@ -214,7 +220,7 @@ function feature_view(string $p, ?array $u): bool {
 
                 <?php if (!empty($r['image_path'])): ?>
                   <div class="post-media">
-                    <img src="<?= e(post_image_src((string)$r['image_path'])) ?>" alt="Post attachment by <?= e($r['name']) ?>" loading="lazy">
+                    <img src="<?= e(post_image_src((string)$r['image_path'], (int)$r['id'])) ?>" alt="Post attachment by <?= e($r['name']) ?>" loading="lazy">
                   </div>
                 <?php endif; ?>
 
@@ -1742,7 +1748,7 @@ function feature_view(string $p, ?array $u): bool {
 
                       <?php if (!empty($ap['image_path'])): ?>
                         <div class="post-media" style="margin:4px 0;">
-                          <img src="<?= e(post_image_src((string)$ap['image_path'])) ?>" alt="Post by <?= e($owner['name']) ?>" loading="lazy">
+                          <img src="<?= e(post_image_src((string)$ap['image_path'], (int)$ap['id'])) ?>" alt="Post by <?= e($owner['name']) ?>" loading="lazy">
                         </div>
                       <?php endif; ?>
 

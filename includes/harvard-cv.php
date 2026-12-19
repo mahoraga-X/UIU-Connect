@@ -23,7 +23,13 @@ function load_portfolio_data(int $userId): ?array {
             (SELECT COUNT(*) FROM connections WHERE (user_low_id = u.id OR user_high_id = u.id) AND status = 'accepted') AS connections_count,
             (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND status = 'published') AS posts_count,
             COALESCE((SELECT json_agg(t ORDER BY t.created_at DESC) FROM (
-                SELECT p.id, p.content, p.image_path, p.post_type, p.created_at,
+                SELECT p.id, p.content,
+                       CASE
+                           WHEN p.image_path IS NULL OR p.image_path = '' THEN ''
+                           WHEN LEFT(p.image_path, 11) = 'data:image/' THEN 'api/media.php?post=' || p.id
+                           ELSE p.image_path
+                       END AS image_path,
+                       p.post_type, p.created_at,
                        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
                        (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'visible') AS comment_count
                 FROM posts p

@@ -16,7 +16,7 @@
       "dest": "/uploads/$1"
     },
     {
-      "src": "^/api/(connections|messages|notifications)\\.php$",
+      "src": "^/api/(connections|messages|notifications|media)\\.php$",
       "dest": "/api/$1.php"
     },
     {

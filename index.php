@@ -239,6 +239,32 @@ function handle_action(string $p): void {
                     if ($bytes === false) {
                         throw new RuntimeException('Could not read the uploaded image.');
                     }
+                    if (strlen($bytes) > 900000 && extension_loaded('gd')) {
+                        $srcImg = @imagecreatefromstring($bytes);
+                        if ($srcImg !== false) {
+                            $w = imagesx($srcImg);
+                            $h = imagesy($srcImg);
+                            $maxW = 1600;
+                            if ($w > $maxW && $w > 0) {
+                                $newH = max(1, (int)round($h * ($maxW / $w)));
+                                $dst = imagecreatetruecolor($maxW, $newH);
+                                imagecopyresampled($dst, $srcImg, 0, 0, 0, 0, $maxW, $newH, $w, $h);
+                                imagedestroy($srcImg);
+                                $srcImg = $dst;
+                            }
+                            ob_start();
+                            imagejpeg($srcImg, null, 82);
+                            $compressed = ob_get_clean();
+                            imagedestroy($srcImg);
+                            if (is_string($compressed) && $compressed !== '') {
+                                $bytes = $compressed;
+                                $mime = 'image/jpeg';
+                            }
+                        }
+                    }
+                    if (strlen($bytes) > 3145728) {
+                        throw new RuntimeException('Image is too large for serverless storage. Please choose an image under 3 MB.');
+                    }
                     $image = 'data:' . $mime . ';base64,' . base64_encode($bytes);
                 }
             }
