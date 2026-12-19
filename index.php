@@ -372,7 +372,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=26">
+  <link rel="stylesheet" href="assets/css/app.css?v=27">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -494,7 +494,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     <span class="ambient-particle purple-particle" style="left:32%;top:28%;width:4px;height:4px;animation-delay:0.7s"></span>
   </div>
   <div class="app-shell-wrap">
-  <header class="topbar">
+  <header class="topbar <?= $user ? 'has-user' : 'is-guest' ?>">
     <div class="topbar-left">
       <a class="brand uiu-logo-lock" href="<?= url('home') ?>">
         <span class="brand-logo-wrap uiu-emblem-box">
@@ -543,88 +543,93 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     </nav>
     <div class="account">
       <?php if ($user): ?>
-        <a href="<?= url('messages') ?>" class="msg-pill msg-icon-btn <?= $page === 'messages' ? 'active lime-glow-active' : '' ?>" title="Messages" aria-label="Messages<?= $convCount > 0 ? ' (' . $convCount . ')' : '' ?>">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <?php if ($convCount > 0): ?>
-            <span class="msg-badge"><?= $convCount ?></span>
-          <?php endif; ?>
-        </a>
-        <div class="notif-dropdown" id="notif-dropdown">
-          <button type="button" id="notif-bell-btn" title="Notifications" aria-label="Notifications<?= $unreadNotifCount > 0 ? ' (' . $unreadNotifCount . ' unread)' : '' ?>" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif-panel" class="bell-btn <?= $page === 'notifications' ? 'active lime-glow-active' : '' ?>">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <span id="notif-bell-badge" class="notif-bell-badge" <?= $unreadNotifCount > 0 ? '' : 'hidden' ?>><?= $unreadNotifCount > 99 ? '99+' : $unreadNotifCount ?></span>
+        <div class="account-actions">
+          <button type="button" id="mobile-search-btn" class="mobile-icon-btn" title="Search" aria-label="Search campus" aria-expanded="false" aria-controls="mobile-search-bar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>
+          <div class="notif-dropdown" id="notif-dropdown">
+            <button type="button" id="notif-bell-btn" title="Notifications" aria-label="Notifications<?= $unreadNotifCount > 0 ? ' (' . $unreadNotifCount . ' unread)' : '' ?>" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif-panel" class="bell-btn <?= $page === 'notifications' ? 'active lime-glow-active' : '' ?>">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span id="notif-bell-badge" class="notif-bell-badge" <?= $unreadNotifCount > 0 ? '' : 'hidden' ?>><?= $unreadNotifCount > 99 ? '99+' : $unreadNotifCount ?></span>
+            </button>
 
-          <section id="notif-panel" class="notif-panel" role="dialog" aria-label="Notifications" data-csrf="<?= e($_SESSION['csrf_token'] ?? '') ?>" hidden>
-            <div class="notif-panel-head">
-              <div class="notif-title-row">
-                <h2>Notifications</h2>
-                <span id="notif-header-count" class="notif-header-count" <?= $unreadNotifCount > 0 ? '' : 'hidden' ?>><?= $unreadNotifCount ?></span>
-              </div>
-              <div class="notif-more-wrap">
-                <button type="button" id="notif-more-btn" class="notif-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="notif-more-menu" title="Notification options" aria-label="Notification options">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
-                </button>
-                <div id="notif-more-menu" class="notif-more-menu" role="menu" aria-label="Notification actions" hidden>
-                  <button type="button" role="menuitem" id="notif-mark-all-btn" class="notif-more-item">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                    <span>Mark all as read</span>
+            <section id="notif-panel" class="notif-panel" role="dialog" aria-label="Notifications" data-csrf="<?= e($_SESSION['csrf_token'] ?? '') ?>" hidden>
+              <div class="notif-panel-head">
+                <div class="notif-title-row">
+                  <h2>Notifications</h2>
+                  <span id="notif-header-count" class="notif-header-count" <?= $unreadNotifCount > 0 ? '' : 'hidden' ?>><?= $unreadNotifCount ?></span>
+                </div>
+                <div class="notif-more-wrap">
+                  <button type="button" id="notif-more-btn" class="notif-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="notif-more-menu" title="Notification options" aria-label="Notification options">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                   </button>
-                  <button type="button" role="menuitem" id="notif-open-settings-btn" class="notif-more-item">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.4 1H21a2 2 0 0 1 0 4h-.09c-.63 0-1.14.4-1.51 1z"/></svg>
-                    <span>Notification settings</span>
-                  </button>
-                  <a role="menuitem" href="<?= url('notifications') ?>" class="notif-more-item">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
-                    <span>Open Notifications page</span>
-                  </a>
+                  <div id="notif-more-menu" class="notif-more-menu" role="menu" aria-label="Notification actions" hidden>
+                    <button type="button" role="menuitem" id="notif-mark-all-btn" class="notif-more-item">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                      <span>Mark all as read</span>
+                    </button>
+                    <button type="button" role="menuitem" id="notif-open-settings-btn" class="notif-more-item">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.4 1H21a2 2 0 0 1 0 4h-.09c-.63 0-1.14.4-1.51 1z"/></svg>
+                      <span>Notification settings</span>
+                    </button>
+                    <a role="menuitem" href="<?= url('notifications') ?>" class="notif-more-item">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+                      <span>Open Notifications page</span>
+                    </a>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="notif-filter-bar">
-              <div class="notif-tabs" role="tablist" aria-label="Filter notifications">
-                <button type="button" role="tab" data-notif-filter="all" aria-selected="true" class="notif-tab is-active">All</button>
-                <button type="button" role="tab" data-notif-filter="unread" aria-selected="false" class="notif-tab">Unread</button>
+              <div class="notif-filter-bar">
+                <div class="notif-tabs" role="tablist" aria-label="Filter notifications">
+                  <button type="button" role="tab" data-notif-filter="all" aria-selected="true" class="notif-tab is-active">All</button>
+                  <button type="button" role="tab" data-notif-filter="unread" aria-selected="false" class="notif-tab">Unread</button>
+                </div>
+                <a class="notif-see-all" href="<?= url('notifications') ?>">See all</a>
               </div>
-              <a class="notif-see-all" href="<?= url('notifications') ?>">See all</a>
-            </div>
 
-            <div id="notif-settings-pane" class="notif-settings-pane" hidden>
-              <div class="notif-settings-head">
-                <strong>Notification settings</strong>
-                <button type="button" id="notif-close-settings-btn" class="notif-back-btn">Done</button>
+              <div id="notif-settings-pane" class="notif-settings-pane" hidden>
+                <div class="notif-settings-head">
+                  <strong>Notification settings</strong>
+                  <button type="button" id="notif-close-settings-btn" class="notif-back-btn">Done</button>
+                </div>
+                <p class="notif-settings-sub">Choose which live alerts you receive across UIU Connect.</p>
+                <label class="notif-toggle-row">
+                  <span>Connection requests &amp; accepts</span>
+                  <input type="checkbox" data-notif-pref="connection_requests" checked>
+                </label>
+                <label class="notif-toggle-row">
+                  <span>Post likes &amp; reactions</span>
+                  <input type="checkbox" data-notif-pref="post_likes" checked>
+                </label>
+                <label class="notif-toggle-row">
+                  <span>Comments, replies &amp; mentions</span>
+                  <input type="checkbox" data-notif-pref="comments_mentions" checked>
+                </label>
+                <label class="notif-toggle-row">
+                  <span>Job &amp; research opportunities</span>
+                  <input type="checkbox" data-notif-pref="job_research" checked>
+                </label>
+                <label class="notif-toggle-row">
+                  <span>Alumni &amp; faculty interactions</span>
+                  <input type="checkbox" data-notif-pref="alumni_faculty" checked>
+                </label>
+                <p id="notif-settings-status" class="notif-settings-status" aria-live="polite"></p>
               </div>
-              <p class="notif-settings-sub">Choose which live alerts you receive across UIU Connect.</p>
-              <label class="notif-toggle-row">
-                <span>Connection requests &amp; accepts</span>
-                <input type="checkbox" data-notif-pref="connection_requests" checked>
-              </label>
-              <label class="notif-toggle-row">
-                <span>Post likes &amp; reactions</span>
-                <input type="checkbox" data-notif-pref="post_likes" checked>
-              </label>
-              <label class="notif-toggle-row">
-                <span>Comments, replies &amp; mentions</span>
-                <input type="checkbox" data-notif-pref="comments_mentions" checked>
-              </label>
-              <label class="notif-toggle-row">
-                <span>Job &amp; research opportunities</span>
-                <input type="checkbox" data-notif-pref="job_research" checked>
-              </label>
-              <label class="notif-toggle-row">
-                <span>Alumni &amp; faculty interactions</span>
-                <input type="checkbox" data-notif-pref="alumni_faculty" checked>
-              </label>
-              <p id="notif-settings-status" class="notif-settings-status" aria-live="polite"></p>
-            </div>
 
-            <div id="notif-list" class="notif-scroll" tabindex="0"></div>
+              <div id="notif-list" class="notif-scroll" tabindex="0"></div>
 
-            <div class="notif-panel-foot">
-              <a href="<?= url('notifications') ?>">See all notifications</a>
-            </div>
-          </section>
+              <div class="notif-panel-foot">
+                <a href="<?= url('notifications') ?>">See all notifications</a>
+              </div>
+            </section>
+          </div>
+          <a href="<?= url('messages') ?>" class="msg-pill msg-icon-btn <?= $page === 'messages' ? 'active lime-glow-active' : '' ?>" title="Messages" aria-label="Messages<?= $convCount > 0 ? ' (' . $convCount . ')' : '' ?>">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <?php if ($convCount > 0): ?>
+              <span class="msg-badge"><?= $convCount ?></span>
+            <?php endif; ?>
+          </a>
         </div>
         <span class="top-divider" aria-hidden="true"></span>
         <?php if ($user['role'] === 'admin'): ?>
@@ -651,6 +656,16 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
               </a>
 
               <div class="user-menu-divider" role="separator"></div>
+
+              <?php if ($user['role'] === 'admin'): ?>
+                <a href="<?= url('admin') ?>" role="menuitem" class="user-menu-item">
+                  <span class="user-menu-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  </span>
+                  <span class="user-menu-label">Admin console</span>
+                  <span class="user-menu-arrow" aria-hidden="true">›</span>
+                </a>
+              <?php endif; ?>
 
               <a href="<?= url('settings') ?>" role="menuitem" class="user-menu-item">
                 <span class="user-menu-ico" aria-hidden="true">
@@ -732,6 +747,16 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     </div>
     <button class="menu-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
   </header>
+  <?php if ($user): ?>
+    <div id="mobile-search-bar" class="mobile-search-bar" hidden>
+      <form method="get" action="index.php" class="mobile-search-form" role="search">
+        <input type="hidden" name="page" value="network">
+        <input id="mobile-search-input" name="q" type="search" value="<?= e($searchPrefill) ?>" placeholder="Search students, alumni, faculty..." aria-label="Search UIU Connect">
+        <button type="submit" class="button small">Search</button>
+        <button type="button" id="mobile-search-close" class="mobile-search-close" aria-label="Close search">✕</button>
+      </form>
+    </div>
+  <?php endif; ?>
   <section id="page-skeleton" class="page-skeleton" aria-hidden="true" hidden>
     <div class="sk-head">
       <div class="sk-line sk-eyebrow"></div>

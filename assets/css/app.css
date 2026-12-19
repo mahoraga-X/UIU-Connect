@@ -506,6 +506,16 @@ textarea:focus-visible, select:focus-visible, summary:focus-visible {
   gap: 8px;
   flex: none;
 }
+.account-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-actions .msg-pill { order: 1; }
+.account-actions .notif-dropdown { order: 2; }
+.mobile-icon-btn,
+.mobile-search-bar { display: none; }
+.mobile-search-bar[hidden] { display: none !important; }
 .account form { margin: 0; }
 .account > a {
   font-size: 13px;
@@ -3064,25 +3074,132 @@ html[data-theme="light"] .wa-empty-card {
 }
 
 @media (max-width: 820px) {
-  .app-shell-wrap { padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
-  .topbar { min-height: 58px; justify-content: space-between; padding: 0 12px; gap: 8px; }
-  .topbar-left { flex: 0 1 auto; }
+  .app-shell-wrap { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .topbar {
+    min-height: 58px;
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .topbar.has-user {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+  }
+  .topbar.has-user .account { display: contents; }
+  .topbar.has-user .user-menu-dropdown {
+    grid-column: 1;
+    justify-self: start;
+    order: 1;
+  }
+  .topbar.has-user .topbar-left {
+    grid-column: 2;
+    justify-self: center;
+    order: 2;
+    flex: none;
+  }
+  .topbar.has-user .account-actions {
+    grid-column: 3;
+    justify-self: end;
+    order: 3;
+    gap: 6px;
+  }
+  .topbar.has-user .uiu-emblem-box { display: none !important; }
+  .topbar.has-user .uiu-wordmark {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 18px;
+    letter-spacing: 0.01em;
+  }
+  .topbar.has-user .uiu-word-connect {
+    display: inline !important;
+    margin-top: 0;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    color: var(--ink-strong) !important;
+  }
+  .topbar.has-user .admin-link,
+  .topbar.has-user .top-divider,
+  .topbar.has-user .user-chip-caret,
+  .topbar.has-user .user-chip-meta { display: none !important; }
+  .user-chip { padding: 2px !important; border-radius: 50% !important; }
+
+  .mobile-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--ink-strong);
+    cursor: pointer;
+    padding: 0;
+  }
+  .mobile-icon-btn.is-open,
+  .mobile-icon-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .account-actions .mobile-icon-btn { order: 1; }
+  .account-actions .notif-dropdown { order: 2; }
+  .account-actions .msg-pill { order: 3; }
+  .account-actions .bell-btn,
+  .account-actions .msg-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50% !important;
+  }
+  .mobile-search-bar {
+    display: block;
+    position: sticky;
+    top: 58px;
+    z-index: 88;
+    padding: 10px 12px;
+    background: var(--surface-solid);
+    border-bottom: 1px solid var(--line-strong);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  }
+  .mobile-search-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .mobile-search-form input {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 12px;
+    border-radius: 999px;
+  }
+  .mobile-search-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink-strong);
+    cursor: pointer;
+    flex: none;
+  }
+
   .menu-toggle { display: none !important; }
   .topbar nav.pill-nav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
+    gap: 3px;
     position: fixed;
     top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    border-radius: 0;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: 10px;
+    right: 10px;
+    border-radius: 999px;
     background: var(--surface-solid);
-    padding: 6px 4px max(6px, env(safe-area-inset-bottom));
-    border: 0;
-    border-top: 1px solid var(--line-strong);
-    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.42);
+    padding: 5px 6px;
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
     z-index: 90;
     overflow: hidden;
   }
@@ -3090,22 +3207,19 @@ html[data-theme="light"] .wa-empty-card {
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     padding: 6px 2px;
-    font-size: 10.5px;
-    line-height: 1.15;
-    border-radius: 10px;
+    font-size: 9.5px;
+    line-height: 1.1;
+    border-radius: 999px;
     min-height: 44px;
     text-align: center;
   }
   .topbar nav.pill-nav a svg { width: 17px; height: 17px; }
   .wa-shell {
-    height: calc(100vh - 144px);
-    height: calc(100dvh - 134px);
+    height: calc(100vh - 154px);
+    height: calc(100dvh - 144px);
   }
-  .account { margin-left: auto; gap: 6px; }
-  .account .user-chip-meta { display: none; }
-  .user-chip { padding: 3px !important; }
   .top-divider { display: none; }
   .shell { width: calc(100% - 20px); }
   .panel { padding: 16px; margin-bottom: 14px; }
@@ -3196,8 +3310,16 @@ html[data-theme="light"] .topbar nav.pill-nav a {
 @media (max-width: 820px) {
   html[data-theme="light"] .topbar nav.pill-nav {
     background: #FFFFFF;
-    border-top-color: #E2E5F0;
-    box-shadow: 0 -8px 26px rgba(22, 25, 44, 0.1);
+    border-color: #E2E5F0;
+    box-shadow: 0 12px 30px rgba(22, 25, 44, 0.14);
+  }
+  html[data-theme="light"] .topbar.has-user .uiu-word-connect {
+    color: #16192C !important;
+  }
+  html[data-theme="light"] .mobile-icon-btn {
+    background: #F3F5FA;
+    border-color: #DDE1EE;
+    color: #16192C;
   }
 }
 html[data-theme="light"] .global-search input {
@@ -4272,12 +4394,11 @@ table.admin-table {
 }
 
 @media (max-width: 420px) {
-  .topbar { padding: 0 10px; gap: 6px; }
-  .uiu-logo-lock { gap: 7px; }
-  .uiu-emblem-box { width: 32px; height: 32px; }
-  .uiu-wordmark { font-size: 14px; }
-  .uiu-word-connect { display: none; }
-  .msg-icon-btn, .bell-btn { width: 36px; height: 36px; }
-  .topbar nav.pill-nav a { font-size: 9.5px; }
-  .account { gap: 5px; }
+  .topbar { padding: 0 10px; gap: 4px; }
+  .topbar.has-user .uiu-wordmark,
+  .topbar.has-user .uiu-word-connect { font-size: 16px; }
+  .mobile-icon-btn,
+  .account-actions .bell-btn,
+  .account-actions .msg-icon-btn { width: 34px; height: 34px; }
+  .topbar nav.pill-nav a { font-size: 8.8px; }
 }

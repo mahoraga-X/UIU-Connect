@@ -200,6 +200,49 @@ if (themeMenuBtn && themeMenu) {
   });
 })();
 
+// ---------------------------------------------------------------------------
+// Mobile Search Overlay Bar (#mobile-search-btn -> #mobile-search-bar)
+// ---------------------------------------------------------------------------
+(() => {
+  const sBtn = document.getElementById('mobile-search-btn');
+  const sBar = document.getElementById('mobile-search-bar');
+  const sInput = document.getElementById('mobile-search-input');
+  const sClose = document.getElementById('mobile-search-close');
+  if (!sBtn || !sBar) return;
+
+  const setOpen = (open) => {
+    sBar.hidden = !open;
+    sBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    sBtn.classList.toggle('is-open', open);
+    if (open) {
+      const np = document.getElementById('notif-panel');
+      const nb = document.getElementById('notif-bell-btn');
+      if (np && !np.hidden) { np.hidden = true; if (nb) nb.setAttribute('aria-expanded', 'false'); }
+      const up = document.getElementById('user-menu-panel');
+      const ub = document.getElementById('user-menu-btn');
+      if (up && !up.hidden) { up.hidden = true; if (ub) ub.setAttribute('aria-expanded', 'false'); }
+      if (sInput) sInput.focus();
+    }
+  };
+
+  sBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(sBar.hidden);
+  });
+  if (sClose) sClose.addEventListener('click', () => setOpen(false));
+  document.addEventListener('click', (e) => {
+    if (!sBar.hidden && !sBar.contains(e.target) && e.target !== sBtn && !sBtn.contains(e.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !sBar.hidden) {
+      setOpen(false);
+      sBtn.focus();
+    }
+  });
+})();
+
 const toggle = document.querySelector('.menu-toggle');
 const nav = document.querySelector('.topbar nav');
 if (toggle && nav) {
