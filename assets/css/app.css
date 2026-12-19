@@ -514,7 +514,8 @@ textarea:focus-visible, select:focus-visible, summary:focus-visible {
 .account-actions .msg-pill { order: 1; }
 .account-actions .notif-dropdown { order: 2; }
 .mobile-icon-btn,
-.mobile-search-bar { display: none; }
+.mobile-search-bar,
+.mobile-bottom-dock { display: none; }
 .mobile-search-bar[hidden] { display: none !important; }
 .account form { margin: 0; }
 .account > a {
@@ -3075,11 +3076,14 @@ html[data-theme="light"] .wa-empty-card {
 }
 
 @media (max-width: 820px) {
-  .app-shell-wrap { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .app-shell-wrap { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
   .topbar {
     min-height: 58px;
     padding: 0 12px;
     gap: 6px;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--surface-solid);
   }
   .topbar.has-user {
     display: grid;
@@ -3155,8 +3159,10 @@ html[data-theme="light"] .wa-empty-card {
   }
   .mobile-search-bar {
     display: block;
-    position: sticky;
+    position: fixed;
     top: 58px;
+    left: 0;
+    right: 0;
     z-index: 88;
     padding: 10px 12px;
     background: var(--surface-solid);
@@ -3187,12 +3193,12 @@ html[data-theme="light"] .wa-empty-card {
   }
 
   .menu-toggle { display: none !important; }
-  .topbar nav.pill-nav {
+  .topbar nav.pill-nav { display: none !important; }
+  .mobile-bottom-dock {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 3px;
+    gap: 4px;
     position: fixed;
-    top: auto;
     bottom: max(10px, env(safe-area-inset-bottom));
     left: 10px;
     right: 10px;
@@ -3200,23 +3206,46 @@ html[data-theme="light"] .wa-empty-card {
     background: var(--surface-solid);
     padding: 5px 6px;
     border: 1px solid var(--line-strong);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
     z-index: 90;
     overflow: hidden;
   }
-  .topbar nav.pill-nav a {
+  .mobile-bottom-dock a {
+    display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     gap: 2px;
     padding: 6px 2px;
-    font-size: 9.5px;
+    font-size: 10.5px;
+    font-weight: 600;
     line-height: 1.1;
+    color: #D0DBE0;
     border-radius: 999px;
     min-height: 44px;
     text-align: center;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
   }
-  .topbar nav.pill-nav a svg { width: 17px; height: 17px; }
+  .mobile-bottom-dock a svg { width: 18px; height: 18px; flex: none; }
+  .mobile-bottom-dock a.active {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+  .user-menu-panel,
+  .notif-panel {
+    position: fixed;
+    top: 64px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 150px);
+    overflow-y: auto;
+    background: var(--surface-solid);
+    z-index: 96;
+  }
   .wa-shell {
     height: calc(100vh - 154px);
     height: calc(100dvh - 144px);
@@ -3309,10 +3338,20 @@ html[data-theme="light"] .topbar nav.pill-nav a {
   color: #464C64;
 }
 @media (max-width: 820px) {
-  html[data-theme="light"] .topbar nav.pill-nav {
+  html[data-theme="light"] .topbar {
+    background: #FFFFFF;
+  }
+  html[data-theme="light"] .mobile-bottom-dock {
     background: #FFFFFF;
     border-color: #E2E5F0;
-    box-shadow: 0 12px 30px rgba(22, 25, 44, 0.14);
+    box-shadow: 0 12px 30px rgba(22, 25, 44, 0.16);
+  }
+  html[data-theme="light"] .mobile-bottom-dock a {
+    color: #464C64;
+  }
+  html[data-theme="light"] .mobile-bottom-dock a.active {
+    background: #F7931E;
+    color: #FFFFFF;
   }
   html[data-theme="light"] .topbar.has-user .uiu-word-connect {
     color: #16192C !important;
@@ -4401,5 +4440,5 @@ table.admin-table {
   .mobile-icon-btn,
   .account-actions .bell-btn,
   .account-actions .msg-icon-btn { width: 34px; height: 34px; }
-  .topbar nav.pill-nav a { font-size: 8.8px; }
+  .mobile-bottom-dock a { font-size: 9.5px; }
 }

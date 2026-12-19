@@ -382,7 +382,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=28">
+  <link rel="stylesheet" href="assets/css/app.css?v=29">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -862,6 +862,30 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     <span>All timestamps use UTC</span>
   </footer>
   </div>
+  <?php if ($user): ?>
+    <nav class="mobile-bottom-dock" aria-label="Mobile navigation">
+      <a class="<?= $page === 'feed' ? 'active lime-glow-active' : '' ?>" href="<?= url('feed') ?>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>
+        <span>Home</span>
+      </a>
+      <a class="<?= $page === 'network' ? 'active lime-glow-active' : '' ?>" href="<?= url('network') ?>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Network</span>
+      </a>
+      <a class="<?= $page === 'jobs' ? 'active lime-glow-active' : '' ?>" href="<?= url('jobs') ?>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 12h20"/></svg>
+        <span>Jobs</span>
+      </a>
+      <a class="<?= $isCollabActive ? 'active lime-glow-active' : '' ?>" href="<?= url('collaboration') ?>" title="Collaboration" aria-label="Collaboration">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"/><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
+        <span>Collab</span>
+      </a>
+      <a class="<?= $page === 'clubs' ? 'active lime-glow-active' : '' ?>" href="<?= url('clubs') ?>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        <span>Clubs</span>
+      </a>
+    </nav>
+  <?php endif; ?>
   <script src="assets/js/app.js" defer></script>
 </body>
 </html>
