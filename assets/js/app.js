@@ -143,6 +143,12 @@ if (themeMenuBtn && themeMenu) {
       if (willOpen) {
         if (mainView) mainView.hidden = false;
         if (displayView) displayView.hidden = true;
+        const navEl = document.querySelector('.topbar nav');
+        const toggleEl = document.querySelector('.menu-toggle');
+        if (navEl && navEl.classList.contains('open')) {
+          navEl.classList.remove('open');
+          if (toggleEl) toggleEl.setAttribute('aria-expanded', 'false');
+        }
       }
       panel.hidden = !willOpen;
       btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
@@ -205,6 +211,20 @@ if (toggle && nav) {
     e.stopPropagation();
     const open = nav.classList.toggle('open');
     toggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      const np = document.getElementById('notif-panel');
+      const nb = document.getElementById('notif-bell-btn');
+      if (np && !np.hidden) {
+        np.hidden = true;
+        if (nb) { nb.setAttribute('aria-expanded', 'false'); nb.classList.remove('is-open'); }
+      }
+      const up = document.getElementById('user-menu-panel');
+      const ub = document.getElementById('user-menu-btn');
+      if (up && !up.hidden) {
+        up.hidden = true;
+        if (ub) { ub.setAttribute('aria-expanded', 'false'); ub.classList.remove('is-open'); }
+      }
+    }
   });
   document.addEventListener('click', (e) => {
     if (nav.classList.contains('open') && !nav.contains(e.target) && e.target !== toggle) {

@@ -347,7 +347,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
 <html lang="en" data-theme="dark" data-theme-pref="system">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0D1113">
   <script>
     (function () {
@@ -370,7 +370,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   </script>
   <title><?= e(ucfirst($page)) ?> · UIU Connect</title>
   <link rel="icon" type="image/png" href="assets/img/uiu-connect-logo.png">
-  <link rel="stylesheet" href="assets/css/app.css?v=24">
+  <link rel="stylesheet" href="assets/css/app.css?v=25">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -518,6 +518,11 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </form>
     </div>
     <nav class="pill-nav" aria-label="Primary navigation">
+      <form class="mobile-nav-search" method="get" action="index.php" role="search">
+        <input type="hidden" name="page" value="network">
+        <input name="q" type="search" value="<?= e($searchPrefill) ?>" placeholder="Search students, alumni, faculty..." aria-label="Search campus on mobile">
+        <button type="submit" class="button small">Go</button>
+      </form>
       <a class="<?= $page === 'feed' ? 'active lime-glow-active' : '' ?>" href="<?= url('feed') ?>">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>
         <span>Home</span>
