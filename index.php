@@ -369,7 +369,9 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     })();
   </script>
   <title><?= e(ucfirst($page)) ?> · UIU Connect</title>
-  <link rel="icon" type="image/png" href="assets/img/uiu-connect-logo.png">
+  <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
+  <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
+  <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="stylesheet" href="assets/css/app.css?v=25">
 </head>
 <body>
