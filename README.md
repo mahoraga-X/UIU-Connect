@@ -1,43 +1,124 @@
 # UIU Connect
 
-A responsive, database-backed university community app built with PHP 8.2+, PostgreSQL (NeonDB), HTML, CSS and vanilla JavaScript. No framework or package manager is used.
+**UIU Connect** is a full-stack university community, networking, developer portfolio, and career platform built for United International University students, alumni, faculty, campus clubs, and administrators. Built with **PHP 8.2+**, **PostgreSQL (NeonDB)**, and vanilla **HTML/CSS/JavaScript** without external frameworks or runtime package managers.
 
-## Run with XAMPP & PostgreSQL (NeonDB)
+---
 
-1. Place this project under the Apache document root (for example `D:\xampp\htdocs\University Network`).
-2. Enable `extension=pdo_pgsql` and `extension=pgsql` in your XAMPP `php.ini`.
-3. Copy `config/config.example.php` to `config/config.php` and set the PostgreSQL/NeonDB credentials (`driver => 'pgsql'`, `port => 5432`, `sslmode => 'require'`). The default private CV storage path is outside the web root; adjust it only to another protected directory.
-4. Push `database/schema.postgresql.sql` to PostgreSQL/NeonDB (for example via `python database\push_postgres_schema.py` with `NEON_DATABASE_URL` set).
-5. Start Apache, then open `http://localhost/University%20Network/`.
-6. Create an initial administrator using the one-time CLI script below. Do not leave that script in the web root.
+## Key Features
 
-## Initial administrator
+- **Role-Based Community & Verification**
+  - Supports `student`, `alumni`, `faculty`, `club`, and `admin` accounts with institutional verification workflows, pending-account read-only guards, role-scoped permissions, and admin moderation/audit logs.
+- **Developer Portfolio & Harvard CV Studio**
+  - Portfolio workspace with **Activity**, **About** (bio, timeline-ordered education, work experience, skills, achievements), **Projects & Research**, and **CV** controls.
+  - One-click **Harvard-style PDF CV generator** (`includes/harvard-cv.php`, `includes/cv-download.php`) integrated directly with job, research, and project applications.
+- **Networking & Privacy Controls**
+  - Real-time connection requests and acceptances (`api/connections.php`), dedicated privacy-gated **Connections** directory (`Connections of connection`, `Connected people`, `Only me`), profile **Connected** action menu (`Disconnect`, `Block`, `Report` with preset moderation reasons), and custom confirmation dialogs.
+- **LinkedIn-Style Community Feed & Collaboration Hub**
+  - Community posts with image uploads, reactions, comments, replies, `@mentions`, and reporting.
+  - Unified **Collaboration Hub** for research opportunities and student/alumni/faculty project proposals with a multi-select filter menubar (`Research`, `Project`, `Alumni`, `Faculty`, `Student`).
+  - Campus **Jobs**, **Clubs** (with representative handover and inquiry inbox), **Events** (with capacity/waitlists), and **Notices**.
+- **Real-Time Messaging & Notifications**
+  - WhatsApp-style responsive messaging workspace (`api/messages.php`) with live message polling, read indicators, club inquiry threads, and instant search across accepted connections even before a first message.
+  - Facebook-style floating notification panel (`api/notifications.php`) with **All / Unread** tabs, grouped timestamps (`New`, `Today`, `Earlier`), granular preference toggles, mark-all-as-read, and direct destination navigation.
+- **Account Menu & Adaptive Theming**
+  - Top-right account dropdown with **View profile**, **Settings and privacy**, **Help and Support**, **Report a problem**, **Display and accessibility** (`System`, `Light mode`, `Dark mode`, plus **Reduce motion**), and **Log out**.
+  - Charcoal dark theme (`#C4F522` lime accent) and bright campus light theme (`#F7931E` orange accent with `#141628` deep navy sidebars).
 
-Run the CLI bootstrap after importing the schema:
+---
 
-```powershell
-C:\xampp\php\php.exe database\create_default_admin.php
+## Technology Stack
+
+- **Backend:** PHP 8.2+ (`PDO` with `pdo_pgsql` / `pgsql`)
+- **Database:** PostgreSQL hosted on **NeonDB** (`sslmode=require`)
+- **Frontend:** Semantic HTML5, modular CSS (`assets/css/app.css`), vanilla ES6+ JavaScript (`assets/js/app.js`)
+
+---
+
+## Project Structure
+
+```text
+University Network/
+|-- api/
+|   |-- connections.php           # Live connection polling & state mutations
+|   |-- messages.php              # Real-time chat polling & AJAX message delivery
+|   `-- notifications.php         # Notification feed, unread counts & preferences API
+|-- assets/
+|   |-- css/app.css               # Responsive dark/light/system UI styles
+|   |-- img/uiu-connect-logo.png  # Application brand icon
+|   `-- js/app.js                 # Navigation skeleton, live sync, modals & UI interactions
+|-- config/
+|   |-- config.example.php        # Template database and app configuration
+|   `-- config.php                # Local environment config (excluded via .gitignore)
+|-- database/
+|   |-- schema.postgresql.sql     # Primary PostgreSQL / NeonDB schema
+|   |-- schema.sql                # Base relational schema reference
+|   |-- migrations/               # Incremental schema upgrades
+|   |-- create_default_admin.php  # CLI script to bootstrap an initial admin account
+|   `-- push_postgres_schema.py   # Helper script to push schema to NeonDB
+|-- includes/
+|   |-- actions.php               # CSRF-protected POST form handlers
+|   |-- admin-view.php            # Admin moderation and oversight console
+|   |-- bootstrap.php             # Session, PDO connection, CSRF, flash & notification helpers
+|   |-- connection-service.php    # Shared connection, block, privacy & report queries
+|   |-- cv-download.php           # Permission-checked PDF CV streaming
+|   |-- feature-views.php         # Feed, network, connections, profiles, settings, help & CV views
+|   |-- feature-views-more.php    # Jobs, collaboration, research, projects, clubs, events & messages
+|   |-- generic-view.php          # Shared view helpers
+|   |-- harvard-cv.php            # Portfolio loader & Harvard CV PDF builder
+|   `-- views.php                 # Top-level page router and auth screens
+|-- tests/
+|   `-- TEST_CHECKLIST.md         # Manual and functional verification checklist
+|-- uploads/                      # Protected file upload directory
+`-- index.php                     # Application front controller and layout shell
 ```
 
-It creates `admin@gmail.com` with password `admin1234` only if that email does not already exist. Existing accounts are left unchanged. The bootstrap is CLI-only. Change the default password after first sign-in. Admin password changes allow 8 or more characters; student, alumni and faculty changes keep the 10-character minimum.
-## Implemented application flows
+---
 
-- Personal account registration, login/logout, password hashing, session rotation/timeout, CSRF tokens, pending read-only accounts, verification requests, admin verification/suspension/restore and audit records.
-- Profile basics, student profile visibility, private CV upload/replacement/deletion and permission-checked download logging, plus graduation transition requests and admin approval.
-- Feed posts, comments, likes, reports and owner archiving; people discovery, canonical connection requests/decisions/disconnects, blocks and unblocks.
-- Job listing/search/posting, save/apply, owner review and closure; research offers/applications and owner review; project creation/join requests and capacity-checked acceptance.
-- Club proposals, membership, officer assignment/revocation and primary handover; club inquiry inbox access for active representatives.
-- Event creation, UTC date validation, capacity-locked registration/waitlist, cancellations and attendee notices.
-- Direct conversations, participant checks, club inbox replies, message throttling, notifications, official notices and admin report moderation.
-- Responsive navigation and layouts, accessible focus states, escaped output, prepared statements and UTC timestamps.
+## Branching Model
 
-## Local checks and limits
+- `main`: Integrated, runnable full-stack codebase.
+- `frontend`: UI/UX views, responsive dark/light stylesheets, client scripts, and layout shell.
+- `backend`: API endpoints, authentication, connection/privacy services, and Harvard CV generation.
+- `db`: PostgreSQL/NeonDB schemas, migrations, and database provisioning scripts.
+- `docs`: Documentation and repository guides.
 
-Run `C:\xampp\php\php.exe -l` on the PHP files, then follow `tests/TEST_CHECKLIST.md` after configuring MySQL. In this build session all PHP files passed lint and the home and registration views rendered from CLI. The MySQL service was not reachable, so no schema import or authenticated database integration checks were done.
+---
 
-The schema now includes the application tables and additional fields for portfolio profiles, notices, application attachments, moderation reviews, and project mentor invitations. For a fresh database, import `database/schema.sql`. For a database created from the previous schema in this project, back it up and run `database/migrations/001_upgrade_legacy_schema.sql` once instead; do not run that migration after importing the new schema. Neither file was imported or executed in this session. Some advanced workflows remain outside this code pass: event rescheduling and organizer attendee roster, email recovery, image/attachment upload handling, complete application withdrawal/reapply rules, full notification trigger coverage, and comprehensive automated authorization/concurrency testing. The source specification ends mid-sentence, so its unseen remainder could not be implemented.
+## Local Setup & Running
 
-External email is not configured. Job applications in this build are internal records; external applications are not falsely reported as submitted.
+### 1. Configure PostgreSQL (NeonDB)
+1. Copy `config/config.example.php` to `config/config.php`.
+2. Enter your NeonDB PostgreSQL credentials (`driver => 'pgsql'`, `port => 5432`, `sslmode => 'require'`, `channel_binding => 'require'`).
+3. Apply `database/schema.postgresql.sql` via the **Neon SQL Editor**, `psql`, or:
+   ```powershell
+   python database\push_postgres_schema.py
+   ```
+4. Optionally bootstrap a default administrator from CLI:
+   ```powershell
+   D:\xampp\php\php.exe -d extension=pdo_pgsql -d extension=pgsql database\create_default_admin.php
+   ```
 
+### 2. Run with PHP Built-In Server (PowerShell)
+```powershell
+cd "d:\xampp\htdocs\University Network"
+D:\xampp\php\php.exe -d extension=pdo_pgsql -d extension=pgsql -S 127.0.0.1:8080 -t .
+```
+Open `http://127.0.0.1:8080/` in your browser.
 
+### 3. Run with XAMPP Apache
+1. In `D:\xampp\php\php.ini`, uncomment:
+   ```ini
+   extension=pdo_pgsql
+   extension=pgsql
+   ```
+2. Start **Apache** in the XAMPP Control Panel and visit `http://localhost/University%20Network/`.
 
+---
+
+## Security & Privacy Architecture
+
+- **Credential Isolation:** `/config/config.php` is excluded from Git tracking via `.gitignore`.
+- **SQL Injection Protection:** All database queries use parameterized `PDO` prepared statements.
+- **Session & CSRF Hardening:** State-changing forms and JSON endpoints validate `$_SESSION['csrf_token']` using `hash_equals`, with `HttpOnly`, `SameSite=Lax` session cookies.
+- **Privacy Enforcement:** Connection lists, student portfolios, and generated CVs enforce per-user visibility and block checks server-side.
+- **XSS Mitigation & Timestamps:** User-supplied output is escaped with `htmlspecialchars(..., ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')`, and timestamps are standardized in UTC.
