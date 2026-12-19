@@ -58,6 +58,34 @@ try {
             msg_json(false, 'Session expired. Reload and try again.', null, 419);
         }
 
+        $postOp = (string)($_POST['op'] ?? ($jsonBody['op'] ?? 'send'));
+        if ($postOp === 'delete_message') {
+            $delMsgId = (int)($_POST['message_id'] ?? ($jsonBody['message_id'] ?? 0));
+            $delCid = (int)($_POST['conversation_id'] ?? ($jsonBody['conversation_id'] ?? 0));
+            if ($delMsgId <= 0) {
+                msg_json(false, 'Invalid message.', null, 400);
+            }
+            $chk = db()->prepare("SELECT id, conversation_id, attachment_path FROM messages WHERE id=? AND sender_user_id=? AND deleted_at IS NULL LIMIT 1");
+            $chk->execute([$delMsgId, $uid]);
+            $mRow = $chk->fetch();
+            if (!$mRow || ($delCid > 0 && (int)$mRow['conversation_id'] !== $delCid)) {
+                msg_json(false, 'You can only delete your own sent messages.', null, 403);
+            }
+            $oldAtt = trim((string)($mRow['attachment_path'] ?? ''));
+            db()->prepare("UPDATE messages SET deleted_at=CURRENT_TIMESTAMP, body='', attachment_path=NULL, attachment_name=NULL, attachment_mime=NULL, attachment_size=NULL WHERE id=? AND sender_user_id=?")
+                ->execute([$delMsgId, $uid]);
+            if ($oldAtt !== '' && !str_starts_with($oldAtt, 'data:')) {
+                $f = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'chat' . DIRECTORY_SEPARATOR . basename($oldAtt);
+                if (is_file($f)) {
+                    @unlink($f);
+                }
+            }
+            msg_json(true, 'Message deleted.', [
+                'deleted_id' => $delMsgId,
+                'conversation_id' => (int)$mRow['conversation_id'],
+            ]);
+        }
+
         throttle('message:' . $uid, 45, 60);
         $cid = (int)($_POST['conversation_id'] ?? ($jsonBody['conversation_id'] ?? 0));
         $bodyText = trim((string)($_POST['body'] ?? ($jsonBody['body'] ?? '')));
@@ -79,15 +107,23 @@ try {
         }
 
         $attachmentPath = null;
-        if (!empty($_FILES['image']['name'])) {
-            $attachmentPath = store_uploaded_image($_FILES['image'], 'chat', 1600);
+        $attachmentName = null;
+        $attachmentMime = null;
+        $attachmentSize = null;
+        $uploadFile = !empty($_FILES['attachment']['name']) ? $_FILES['attachment'] : (!empty($_FILES['image']['name']) ? $_FILES['image'] : null);
+        if ($uploadFile) {
+            $attMeta = store_uploaded_chat_attachment($uploadFile);
+            $attachmentPath = $attMeta['path'];
+            $attachmentName = $attMeta['name'];
+            $attachmentMime = $attMeta['mime'];
+            $attachmentSize = $attMeta['size'];
         }
         if ($cid <= 0 || ($bodyText === '' && $attachmentPath === null)) {
-            msg_json(false, 'Write a message or attach a picture.', null, 400);
+            msg_json(false, 'Write a message or attach a file.', null, 400);
         }
 
-        $ins = db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) RETURNING id, created_at');
-        $ins->execute([$cid, $uid, $bodyText, $attachmentPath]);
+        $ins = db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,attachment_name,attachment_mime,attachment_size,created_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP) RETURNING id, created_at');
+        $ins->execute([$cid, $uid, $bodyText, $attachmentPath, $attachmentName, $attachmentMime, $attachmentSize]);
         $row = $ins->fetch();
 
         db()->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
@@ -100,6 +136,7 @@ try {
         }
 
         $msgId = (int)$row['id'];
+        $isImg = $attachmentMime ? str_starts_with(strtolower($attachmentMime), 'image/') : ($attachmentPath !== null);
         msg_json(true, 'Sent', [
             'message' => [
                 'id' => $msgId,
@@ -107,6 +144,10 @@ try {
                 'name' => $u['name'],
                 'body' => $bodyText,
                 'attachment_url' => $attachmentPath ? chat_image_src($attachmentPath, $msgId) : null,
+                'attachment_name' => $attachmentName,
+                'attachment_mime' => $attachmentMime,
+                'attachment_size_label' => $attachmentSize ? format_bytes_short((int)$attachmentSize) : null,
+                'is_image' => $isImg,
                 'created_at' => (string)$row['created_at'],
                 'time_short' => wa_format_time((string)$row['created_at']),
                 'date_label' => wa_format_date_label((string)$row['created_at']),
@@ -131,11 +172,13 @@ try {
                 (c.type = 'group' AND c.avatar_path IS NOT NULL AND c.avatar_path <> '') AS has_group_avatar,
                 (SELECT COUNT(*) FROM conversation_participants cp_cnt WHERE cp_cnt.conversation_id = c.id) AS member_count,
                 (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
-                (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
-                (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_has_image,
-                (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
-                (SELECT sender_user_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_sender_id,
-                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_user_id <> ? AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)) AS unread_count
+                (SELECT body FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_body,
+                (SELECT attachment_mime FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_att_mime,
+                (SELECT attachment_name FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_att_name,
+                (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_has_image,
+                (SELECT created_at FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_at,
+                (SELECT sender_user_id FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_sender_id,
+                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL AND m.sender_user_id <> ? AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)) AS unread_count
             FROM conversations c
             LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
             LEFT JOIN club_representatives cr ON cr.club_id = c.club_id AND cr.user_id = ? AND cr.role IN ('primary_admin', 'officer')
@@ -170,6 +213,8 @@ try {
             $r['unread_count'] = (int)$r['unread_count'];
             $r['last_sender_id'] = $r['last_sender_id'] ? (int)$r['last_sender_id'] : null;
             $r['last_has_image'] = filter_var($r['last_has_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $r['last_att_name'] = !empty($r['last_att_name']) ? (string)$r['last_att_name'] : null;
+            $r['last_att_is_image'] = $r['last_has_image'] && (empty($r['last_att_mime']) || str_starts_with(strtolower((string)$r['last_att_mime']), 'image/'));
             $r['time_short'] = !empty($r['last_at']) ? wa_format_time((string)$r['last_at']) : '';
         }
         msg_json(true, 'OK', [
@@ -239,10 +284,10 @@ try {
         }
     }
 
-    $m = db()->prepare("SELECT m.id, m.body, m.attachment_path, m.created_at, m.sender_user_id, u.name
+    $m = db()->prepare("SELECT m.id, m.body, m.attachment_path, m.attachment_name, m.attachment_mime, m.attachment_size, m.created_at, m.sender_user_id, u.name
         FROM messages m
         JOIN users u ON u.id = m.sender_user_id
-        WHERE m.conversation_id = ? AND m.id > ? AND u.status = 'active'
+        WHERE m.conversation_id = ? AND m.id > ? AND m.deleted_at IS NULL AND u.status = 'active'
         ORDER BY m.id ASC LIMIT 100");
     $m->execute([$cid, $after]);
     $msgs = $m->fetchAll();
@@ -250,16 +295,28 @@ try {
         $msg['id'] = (int)$msg['id'];
         $msg['sender_user_id'] = (int)$msg['sender_user_id'];
         $att = trim((string)($msg['attachment_path'] ?? ''));
+        $attMime = trim((string)($msg['attachment_mime'] ?? ''));
+        $attName = trim((string)($msg['attachment_name'] ?? ''));
+        $attSize = (int)($msg['attachment_size'] ?? 0);
         unset($msg['attachment_path']);
         $msg['attachment_url'] = $att !== '' ? chat_image_src($att, $msg['id']) : null;
+        $msg['attachment_name'] = $attName !== '' ? $attName : null;
+        $msg['attachment_mime'] = $attMime !== '' ? $attMime : null;
+        $msg['attachment_size_label'] = $attSize > 0 ? format_bytes_short($attSize) : null;
+        $msg['is_image'] = $att !== '' && ($attMime === '' || str_starts_with(strtolower($attMime), 'image/'));
         $msg['time_short'] = wa_format_time((string)$msg['created_at']);
         $msg['date_label'] = wa_format_date_label((string)$msg['created_at']);
         $msgTs = strtotime((string)$msg['created_at'] . ' UTC') ?: 0;
         $msg['is_read'] = $peerReadTs > 0 && $msgTs <= $peerReadTs;
     }
 
+    $delQ = db()->prepare('SELECT id FROM messages WHERE conversation_id = ? AND deleted_at IS NOT NULL ORDER BY id DESC LIMIT 60');
+    $delQ->execute([$cid]);
+    $deletedIds = array_map('intval', $delQ->fetchAll(PDO::FETCH_COLUMN));
+
     msg_json(true, 'OK', [
         'messages' => $msgs,
+        'deleted_ids' => $deletedIds,
         'conv_type' => $convType,
         'peer_role' => $peerRole,
         'peer_is_online' => $peerIsOnline,

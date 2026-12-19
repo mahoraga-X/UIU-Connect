@@ -3178,6 +3178,74 @@ html[data-theme="light"] .wa-msg.mine {
 }
 .wa-filter-pills { flex-wrap: wrap; }
 
+.wa-file-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-bottom: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  text-decoration: none;
+  color: inherit;
+  min-width: 200px;
+  max-width: min(300px, 68vw);
+}
+.wa-file-card:hover { background: var(--surface-3); }
+.wa-file-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(196, 245, 34, 0.36);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  flex: none;
+}
+html[data-theme="light"] .wa-file-badge {
+  border-color: rgba(247, 147, 30, 0.42);
+  color: #C96A00;
+}
+.wa-file-meta { flex: 1; min-width: 0; }
+.wa-file-meta b {
+  display: block;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-file-meta small { font-size: 11px; color: var(--muted); }
+.wa-file-dl { font-size: 15px; opacity: 0.78; flex: none; }
+
+.wa-msg-del-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 2px 3px;
+  margin-left: 4px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.5;
+  transition: opacity 0.14s, color 0.14s, background-color 0.14s;
+}
+.wa-msg:hover .wa-msg-del-btn,
+.wa-msg-del-btn:focus-visible {
+  opacity: 1;
+}
+.wa-msg-del-btn:hover {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+
 .wa-empty-stage {
   flex: 1;
   display: grid;

@@ -1212,6 +1212,26 @@ function extended_action(string $p): bool {
             db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')->execute([$cid, $uid, txt('body', 2000)]);
             flash('Inquiry sent to the club inbox.');
             go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'delete_message') {
+            $delMsgId = (int)($_POST['message_id'] ?? $id);
+            $delCid = (int)($_POST['conversation_id'] ?? 0);
+            $chk = db()->prepare("SELECT id, conversation_id, attachment_path FROM messages WHERE id=? AND sender_user_id=? AND deleted_at IS NULL LIMIT 1");
+            $chk->execute([$delMsgId, $uid]);
+            $mRow = $chk->fetch();
+            if (!$mRow) {
+                throw new RuntimeException('You can only delete your own sent messages.');
+            }
+            $oldAtt = trim((string)($mRow['attachment_path'] ?? ''));
+            db()->prepare("UPDATE messages SET deleted_at=CURRENT_TIMESTAMP, body='', attachment_path=NULL, attachment_name=NULL, attachment_mime=NULL, attachment_size=NULL WHERE id=? AND sender_user_id=?")
+                ->execute([$delMsgId, $uid]);
+            if ($oldAtt !== '' && !str_starts_with($oldAtt, 'data:')) {
+                $f = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'chat' . DIRECTORY_SEPARATOR . basename($oldAtt);
+                if (is_file($f)) {
+                    @unlink($f);
+                }
+            }
+            flash('Message deleted.');
+            go('messages', ['conversation_id' => $delCid > 0 ? $delCid : (int)$mRow['conversation_id']]);
         } elseif ($op === 'send') {
             throttle('message:' . $uid, 30, 60);
             $cid = (int)($_POST['conversation_id'] ?? 0);
@@ -1228,14 +1248,22 @@ function extended_action(string $p): bool {
             }
             $bodyText = txt('body', 2000, false);
             $attachmentPath = null;
-            if (!empty($_FILES['image']['name'])) {
-                $attachmentPath = store_uploaded_image($_FILES['image'], 'chat', 1600);
+            $attachmentName = null;
+            $attachmentMime = null;
+            $attachmentSize = null;
+            $uploadFile = !empty($_FILES['attachment']['name']) ? $_FILES['attachment'] : (!empty($_FILES['image']['name']) ? $_FILES['image'] : null);
+            if ($uploadFile) {
+                $attMeta = store_uploaded_chat_attachment($uploadFile);
+                $attachmentPath = $attMeta['path'];
+                $attachmentName = $attMeta['name'];
+                $attachmentMime = $attMeta['mime'];
+                $attachmentSize = $attMeta['size'];
             }
             if ($bodyText === '' && $attachmentPath === null) {
-                throw new RuntimeException('Write a message or attach a picture.');
+                throw new RuntimeException('Write a message or attach a file.');
             }
-            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)')
-                ->execute([$cid, $uid, $bodyText, $attachmentPath]);
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,attachment_name,attachment_mime,attachment_size,created_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
+                ->execute([$cid, $uid, $bodyText, $attachmentPath, $attachmentName, $attachmentMime, $attachmentSize]);
             $pdo = db();
             $pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
             $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,request_status,last_read_at) VALUES(?,?,'accepted',CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP, request_status='accepted'")

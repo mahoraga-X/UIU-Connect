@@ -2,22 +2,33 @@
 declare(strict_types=1);
 require __DIR__ . '/../includes/bootstrap.php';
 
-function serve_stored_image(string $raw, string $subDir): never {
+function serve_stored_media(string $raw, string $subDir, ?string $mimeOverride = null, ?string $downloadName = null): never {
     $raw = trim($raw);
     if ($raw === '') {
         http_response_code(404);
         exit;
     }
-    if (preg_match('#^data:image/(jpeg|png|webp);base64,(.+)$#s', $raw, $m)) {
+
+    $sendHeaders = static function (string $ctype, int $len, ?string $name): void {
+        header('Content-Type: ' . $ctype);
+        header('Content-Length: ' . $len);
+        header('Cache-Control: private, max-age=86400');
+        header('X-Content-Type-Options: nosniff');
+        $isImg = str_starts_with(strtolower($ctype), 'image/');
+        if (!$isImg || !empty($_GET['dl'])) {
+            $safeName = preg_replace('/[^\w.\- ()]+/', '_', (string)($name ?: 'attachment')) ?: 'attachment';
+            header('Content-Disposition: attachment; filename="' . $safeName . '"');
+        }
+    };
+
+    if (preg_match('#^data:([^;]+);base64,(.+)$#s', $raw, $m)) {
         $bin = base64_decode($m[2], true);
         if ($bin === false) {
             http_response_code(404);
             exit;
         }
-        header('Content-Type: image/' . $m[1]);
-        header('Content-Length: ' . strlen($bin));
-        header('Cache-Control: private, max-age=86400');
-        header('X-Content-Type-Options: nosniff');
+        $ctype = strtolower(trim($mimeOverride ?: $m[1]));
+        $sendHeaders($ctype, strlen($bin), $downloadName);
         echo $bin;
         exit;
     }
@@ -27,15 +38,28 @@ function serve_stored_image(string $raw, string $subDir): never {
         http_response_code(404);
         exit;
     }
-    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file) ?: 'application/octet-stream';
-    if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+    $detected = class_exists('finfo') ? ((new finfo(FILEINFO_MIME_TYPE))->file($file) ?: '') : '';
+    $ctype = $mimeOverride ?: ($detected ?: 'application/octet-stream');
+    $allowedImages = ['image/jpeg', 'image/png', 'image/webp'];
+    $allowedDocs = [
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'text/plain',
+        'text/csv',
+        'application/zip',
+        'application/x-zip-compressed',
+        'application/octet-stream',
+    ];
+    if (!in_array(strtolower($ctype), array_merge($allowedImages, $allowedDocs), true)) {
         http_response_code(415);
         exit;
     }
-    header('Content-Type: ' . $mime);
-    header('Content-Length: ' . filesize($file));
-    header('Cache-Control: private, max-age=86400');
-    header('X-Content-Type-Options: nosniff');
+    $sendHeaders($ctype, (int)filesize($file), $downloadName);
     readfile($file);
     exit;
 }
@@ -48,17 +72,28 @@ if ($msgId && $msgId > 0) {
         exit;
     }
     $uid = (int)$u['id'];
-    $stmt = db()->prepare("SELECT m.attachment_path
+    $stmt = db()->prepare("SELECT m.attachment_path, m.attachment_name, m.attachment_mime
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         WHERE m.id = ?
+          AND m.deleted_at IS NULL
           AND (
             EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id = c.id AND cp.user_id = ?)
             OR EXISTS(SELECT 1 FROM club_representatives cr WHERE cr.club_id = c.club_id AND cr.user_id = ? AND cr.role IN ('primary_admin', 'officer'))
           )
         LIMIT 1");
     $stmt->execute([$msgId, $uid, $uid]);
-    serve_stored_image((string)($stmt->fetchColumn() ?: ''), 'chat');
+    $row = $stmt->fetch();
+    if (!$row) {
+        http_response_code(404);
+        exit;
+    }
+    serve_stored_media(
+        (string)($row['attachment_path'] ?? ''),
+        'chat',
+        !empty($row['attachment_mime']) ? (string)$row['attachment_mime'] : null,
+        !empty($row['attachment_name']) ? (string)$row['attachment_name'] : null
+    );
 }
 
 $convId = filter_input(INPUT_GET, 'conv', FILTER_VALIDATE_INT);
@@ -75,7 +110,7 @@ if ($convId && $convId > 0) {
           AND EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id = c.id AND cp.user_id = ?)
         LIMIT 1");
     $stmt->execute([$convId, $uid]);
-    serve_stored_image((string)($stmt->fetchColumn() ?: ''), 'chat');
+    serve_stored_media((string)($stmt->fetchColumn() ?: ''), 'chat');
 }
 
 $postId = filter_input(INPUT_GET, 'post', FILTER_VALIDATE_INT);
@@ -86,4 +121,4 @@ if (!$postId || $postId < 1) {
 
 $stmt = db()->prepare("SELECT image_path FROM posts WHERE id = ? AND status = 'published' LIMIT 1");
 $stmt->execute([$postId]);
-serve_stored_image((string)($stmt->fetchColumn() ?: ''), 'feed');
+serve_stored_media((string)($stmt->fetchColumn() ?: ''), 'feed');

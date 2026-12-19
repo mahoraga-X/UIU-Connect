@@ -1028,11 +1028,13 @@ function feature_view_more(string $p, ?array $u): bool {
                 (c.type = 'group' AND c.avatar_path IS NOT NULL AND c.avatar_path <> '') AS has_group_avatar,
                 (SELECT COUNT(*) FROM conversation_participants cp_cnt WHERE cp_cnt.conversation_id = c.id) AS member_count,
                 (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
-                (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
-                (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_has_image,
-                (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
-                (SELECT sender_user_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_sender_id,
-                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_user_id <> ? AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)) AS unread_count
+                (SELECT body FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_body,
+                (SELECT attachment_mime FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_att_mime,
+                (SELECT attachment_name FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_att_name,
+                (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_has_image,
+                (SELECT created_at FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_at,
+                (SELECT sender_user_id FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1) AS last_sender_id,
+                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL AND m.sender_user_id <> ? AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)) AS unread_count
             FROM conversations c
             LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
             LEFT JOIN club_representatives cr ON cr.club_id = c.club_id AND cr.user_id = ? AND cr.role IN ('primary_admin', 'officer')
@@ -1312,11 +1314,18 @@ function feature_view_more(string $p, ?array $u): bool {
                     $peerOnline = filter_var($c['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
                     $hasGrpAvatar = filter_var($c['has_group_avatar'] ?? false, FILTER_VALIDATE_BOOLEAN);
                     $lastHasImage = filter_var($c['last_has_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    $lastAttMime = trim((string)($c['last_att_mime'] ?? ''));
+                    $lastAttName = trim((string)($c['last_att_name'] ?? ''));
+                    $lastAttIsImg = $lastHasImage && ($lastAttMime === '' || str_starts_with(strtolower($lastAttMime), 'image/'));
                     $lastBody = trim((string)($c['last_body'] ?? ''));
-                    if ($lastHasImage && $lastBody !== '') {
+                    if ($lastHasImage && $lastAttIsImg && $lastBody !== '') {
                         $previewText = '📷 ' . $lastBody;
-                    } elseif ($lastHasImage) {
+                    } elseif ($lastHasImage && $lastAttIsImg) {
                         $previewText = '📷 Photo';
+                    } elseif ($lastHasImage && $lastBody !== '') {
+                        $previewText = '📎 ' . $lastBody;
+                    } elseif ($lastHasImage) {
+                        $previewText = '📎 ' . ($lastAttName !== '' ? $lastAttName : 'File');
                     } elseif ($lastBody !== '') {
                         $previewText = $lastBody;
                     } else {
@@ -1416,7 +1425,7 @@ function feature_view_more(string $p, ?array $u): bool {
                 $peerLastRead = $prStmt->fetchColumn() ?: null;
                 $peerReadTs = $peerLastRead ? (strtotime((string)$peerLastRead . ' UTC') ?: 0) : 0;
 
-                $m = db()->prepare("SELECT m.*, u.name FROM messages m JOIN users u ON u.id = m.sender_user_id WHERE m.conversation_id = ? AND u.status = 'active' ORDER BY m.id ASC LIMIT 250");
+                $m = db()->prepare("SELECT m.*, u.name FROM messages m JOIN users u ON u.id = m.sender_user_id WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND u.status = 'active' ORDER BY m.id ASC LIMIT 250");
                 $m->execute([$cid]);
                 $msgs = $m->fetchAll();
 
@@ -1768,18 +1777,32 @@ function feature_view_more(string $p, ?array $u): bool {
                         $msgTs = strtotime((string)$msg['created_at'] . ' UTC') ?: 0;
                         $isRead = $peerReadTs > 0 && $msgTs <= $peerReadTs;
                         $attUrl = chat_image_src($msg['attachment_path'] ?? '', (int)$msg['id']);
+                        $attMime = trim((string)($msg['attachment_mime'] ?? ''));
+                        $attName = trim((string)($msg['attachment_name'] ?? ''));
+                        $attSize = (int)($msg['attachment_size'] ?? 0);
+                        $isAttImage = $attUrl !== '' && ($attMime === '' || str_starts_with(strtolower($attMime), 'image/'));
+                        $attExt = $attName !== '' ? strtoupper(pathinfo($attName, PATHINFO_EXTENSION) ?: 'FILE') : 'FILE';
                         $bodyStr = trim((string)($msg['body'] ?? ''));
                         ?>
-                    <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?> <?= $attUrl !== '' ? 'has-photo' : '' ?>"
+                    <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?> <?= $isAttImage ? 'has-photo' : '' ?>"
                          data-message-id="<?= (int)$msg['id'] ?>"
                          data-created-ts="<?= $msgTs ?>"
-                         data-msg-text="<?= e(strtolower($bodyStr)) ?>">
+                         data-msg-text="<?= e(strtolower($bodyStr . ' ' . $attName)) ?>">
                       <?php if (!$isMine && !$grouped && in_array($activeType, ['club_inquiry', 'group'], true)): ?>
                         <b class="wa-sender-tag"><?= e($msg['name']) ?></b>
                       <?php endif; ?>
-                      <?php if ($attUrl !== ''): ?>
+                      <?php if ($isAttImage): ?>
                         <a href="<?= e($attUrl) ?>" target="_blank" rel="noopener noreferrer" class="wa-msg-photo-link">
                           <img src="<?= e($attUrl) ?>" alt="Shared photo in chat" class="wa-msg-img" loading="lazy">
+                        </a>
+                      <?php elseif ($attUrl !== ''): ?>
+                        <a href="<?= e($attUrl) ?>" class="wa-file-card" download>
+                          <span class="wa-file-badge"><?= e($attExt) ?></span>
+                          <span class="wa-file-meta">
+                            <b><?= e($attName !== '' ? $attName : 'Shared file') ?></b>
+                            <?php if ($attSize > 0): ?><small><?= e(format_bytes_short($attSize)) ?> · Click to download</small><?php else: ?><small>Click to download</small><?php endif; ?>
+                          </span>
+                          <span class="wa-file-dl" aria-hidden="true">⬇</span>
                         </a>
                       <?php endif; ?>
                       <div class="wa-msg-content">
@@ -1792,6 +1815,9 @@ function feature_view_more(string $p, ?array $u): bool {
                             <span class="wa-ticks <?= $isRead ? 'is-read' : '' ?>" title="<?= $isRead ? 'Read' : 'Delivered' ?>" aria-label="<?= $isRead ? 'Read' : 'Delivered' ?>">
                               <svg viewBox="0 0 18 11" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 5.5 4.5 9 11 1.5"/><polyline points="6.5 5.5 10 9 16.5 1.5"/></svg>
                             </span>
+                            <button type="button" class="wa-msg-del-btn" data-del-msg-id="<?= (int)$msg['id'] ?>" title="Delete message" aria-label="Delete sent message">
+                              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                            </button>
                           <?php endif; ?>
                         </span>
                       </div>
@@ -1802,12 +1828,13 @@ function feature_view_more(string $p, ?array $u): bool {
 
               <div class="wa-composer-wrap">
                 <div id="wa-img-preview" class="wa-img-preview" hidden>
-                  <img id="wa-img-preview-thumb" src="" alt="Selected picture">
+                  <img id="wa-img-preview-thumb" src="" alt="Selected picture" hidden>
+                  <span id="wa-file-preview-badge" class="wa-file-badge" hidden>FILE</span>
                   <div class="wa-img-preview-info">
-                    <strong id="wa-img-preview-name">Selected picture</strong>
-                    <small class="muted">Ready to send</small>
+                    <strong id="wa-img-preview-name">Selected file</strong>
+                    <small class="muted" id="wa-img-preview-sub">Ready to send</small>
                   </div>
-                  <button type="button" id="wa-img-preview-remove" class="wa-icon-btn" aria-label="Remove selected picture">✕</button>
+                  <button type="button" id="wa-img-preview-remove" class="wa-icon-btn" aria-label="Remove selected attachment">✕</button>
                 </div>
                 <div id="wa-emoji-pop" class="wa-emoji-pop" hidden>
                   <?php foreach (['👍', '❤️', '😂', '🎉', '🔥', '👏', '😊', '🤔', '🙌', '✅', '🚀', '🎓'] as $emo): ?>
@@ -1818,12 +1845,12 @@ function feature_view_more(string $p, ?array $u): bool {
                   <?= csrf() ?>
                   <input type="hidden" name="op" value="send">
                   <input type="hidden" name="conversation_id" value="<?= $cid ?>">
-                  <input type="file" id="wa-msg-image" name="image" accept="image/jpeg,image/png,image/webp" hidden>
+                  <input type="file" id="wa-msg-image" name="attachment" accept="image/jpeg,image/png,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip" hidden>
                   <button type="button" id="wa-emoji-btn" class="wa-icon-btn" title="Insert emoji" aria-label="Insert emoji" aria-expanded="false">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
                   </button>
-                  <button type="button" id="wa-attach-btn" class="wa-icon-btn" title="Share picture" aria-label="Share picture">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <button type="button" id="wa-attach-btn" class="wa-icon-btn" title="Share picture or file (PDF, DOCX, etc.)" aria-label="Share picture or file">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
                   </button>
                   <div class="wa-input-pill">
                     <textarea id="wa-msg-input" name="body" rows="1" maxlength="2000" placeholder="Type a message" aria-label="Type a message"></textarea>

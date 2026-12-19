@@ -606,8 +606,10 @@ if (waShell) {
         if (prev) {
           const mine = Number(c.last_sender_id) === myUid;
           let txt = c.last_body || '';
-          if (c.last_has_image && txt) txt = `📷 ${txt}`;
-          else if (c.last_has_image) txt = '📷 Photo';
+          if (c.last_has_image && c.last_att_is_image && txt) txt = `📷 ${txt}`;
+          else if (c.last_has_image && c.last_att_is_image) txt = '📷 Photo';
+          else if (c.last_has_image && txt) txt = `📎 ${txt}`;
+          else if (c.last_has_image) txt = `📎 ${c.last_att_name || 'File'}`;
           else if (!txt) txt = 'Tap to start chatting';
           prev.innerHTML = (mine ? '<span class="wa-preview-ticks" aria-hidden="true">✓✓</span> ' : '') + txt.replace(/</g, '&lt;');
         }
@@ -632,9 +634,17 @@ if (waShell) {
     const attachBtn = document.getElementById('wa-attach-btn');
     const imgPreviewBar = document.getElementById('wa-img-preview');
     const imgPreviewThumb = document.getElementById('wa-img-preview-thumb');
+    const filePreviewBadge = document.getElementById('wa-file-preview-badge');
     const imgPreviewName = document.getElementById('wa-img-preview-name');
+    const imgPreviewSub = document.getElementById('wa-img-preview-sub');
     const imgPreviewRemove = document.getElementById('wa-img-preview-remove');
     let lastMsgId = Math.max(0, ...[...waFeed.querySelectorAll('[data-message-id]')].map((n) => Number(n.dataset.messageId) || 0));
+
+    const fmtBytes = (b) => {
+      if (!b || b < 1024) return `${Math.max(1, b || 0)} B`;
+      if (b < 1048576) return `${Math.round(b / 1024)} KB`;
+      return `${(b / 1048576).toFixed(1)} MB`;
+    };
 
     const compressChatImage = (file) => new Promise((resolve) => {
       if (!file || file.size <= 900000 || !file.type.startsWith('image/')) {
@@ -676,21 +686,36 @@ if (waShell) {
 
     const clearAttachedImage = () => {
       if (msgFileInput) msgFileInput.value = '';
-      if (imgPreviewThumb) imgPreviewThumb.src = '';
+      if (imgPreviewThumb) { imgPreviewThumb.src = ''; imgPreviewThumb.hidden = true; }
+      if (filePreviewBadge) filePreviewBadge.hidden = true;
       if (imgPreviewBar) imgPreviewBar.hidden = true;
     };
 
     const previewAttachedFile = (file) => {
-      if (!file || !imgPreviewBar || !imgPreviewThumb) return;
-      if (imgPreviewName) imgPreviewName.textContent = file.name || 'Selected picture';
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          imgPreviewThumb.src = reader.result;
-          imgPreviewBar.hidden = false;
+      if (!file || !imgPreviewBar) return;
+      if (imgPreviewName) imgPreviewName.textContent = file.name || 'Selected file';
+      if (imgPreviewSub) imgPreviewSub.textContent = `${fmtBytes(file.size)} · Ready to send`;
+      const isImg = /^image\/(jpeg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+      if (isImg && imgPreviewThumb) {
+        if (filePreviewBadge) filePreviewBadge.hidden = true;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            imgPreviewThumb.src = reader.result;
+            imgPreviewThumb.hidden = false;
+            imgPreviewBar.hidden = false;
+          }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        if (imgPreviewThumb) { imgPreviewThumb.src = ''; imgPreviewThumb.hidden = true; }
+        if (filePreviewBadge) {
+          const ext = (file.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
+          filePreviewBadge.textContent = ext;
+          filePreviewBadge.hidden = false;
         }
-      };
-      reader.readAsDataURL(file);
+        imgPreviewBar.hidden = false;
+      }
     };
 
     if (attachBtn && msgFileInput) {
@@ -726,12 +751,13 @@ if (waShell) {
       const mine = Number(m.sender_user_id) === myUid;
       const prevEl = waFeed.lastElementChild;
       const sameSenderPrev = prevEl && prevEl.classList.contains('wa-msg') && prevEl.classList.contains(mine ? 'mine' : 'theirs');
+      const isImgAtt = Boolean(m.attachment_url && m.is_image !== false);
 
       const bubble = document.createElement('div');
-      bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}${m.attachment_url ? ' has-photo' : ''}`;
+      bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}${isImgAtt ? ' has-photo' : ''}`;
       bubble.dataset.messageId = String(m.id);
       bubble.dataset.createdTs = String(Math.floor(Date.now() / 1000));
-      bubble.dataset.msgText = String(m.body || '').toLowerCase();
+      bubble.dataset.msgText = String((m.body || '') + ' ' + (m.attachment_name || '')).toLowerCase();
 
       if (!mine && !sameSenderPrev && (activeConvType === 'group' || activeConvType === 'club_inquiry') && m.name) {
         const tag = document.createElement('b');
@@ -740,7 +766,7 @@ if (waShell) {
         bubble.appendChild(tag);
       }
 
-      if (m.attachment_url) {
+      if (m.attachment_url && isImgAtt) {
         const link = document.createElement('a');
         link.href = m.attachment_url;
         link.target = '_blank';
@@ -753,6 +779,28 @@ if (waShell) {
         img.loading = 'lazy';
         link.appendChild(img);
         bubble.appendChild(link);
+      } else if (m.attachment_url) {
+        const card = document.createElement('a');
+        card.href = m.attachment_url;
+        card.className = 'wa-file-card';
+        card.setAttribute('download', '');
+        const badge = document.createElement('span');
+        badge.className = 'wa-file-badge';
+        const ext = ((m.attachment_name || 'FILE').split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
+        badge.textContent = ext;
+        const metaBox = document.createElement('span');
+        metaBox.className = 'wa-file-meta';
+        const bEl = document.createElement('b');
+        bEl.textContent = m.attachment_name || 'Shared file';
+        const sEl = document.createElement('small');
+        sEl.textContent = m.attachment_size_label ? `${m.attachment_size_label} · Click to download` : 'Click to download';
+        metaBox.append(bEl, sEl);
+        const dl = document.createElement('span');
+        dl.className = 'wa-file-dl';
+        dl.setAttribute('aria-hidden', 'true');
+        dl.textContent = '⬇';
+        card.append(badge, metaBox, dl);
+        bubble.appendChild(card);
       }
 
       const content = document.createElement('div');
@@ -776,7 +824,14 @@ if (waShell) {
         ticks.className = `wa-ticks${m.is_read ? ' is-read' : ''}`;
         ticks.title = m.is_read ? 'Read' : 'Delivered';
         ticks.innerHTML = '<svg viewBox="0 0 18 11" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 5.5 4.5 9 11 1.5"/><polyline points="6.5 5.5 10 9 16.5 1.5"/></svg>';
-        meta.appendChild(ticks);
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'wa-msg-del-btn';
+        delBtn.dataset.delMsgId = String(m.id);
+        delBtn.title = 'Delete message';
+        delBtn.setAttribute('aria-label', 'Delete sent message');
+        delBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>';
+        meta.append(ticks, delBtn);
       }
 
       content.appendChild(meta);
@@ -791,12 +846,44 @@ if (waShell) {
         const prev = sideRow.querySelector('.wa-chat-preview');
         const tm = sideRow.querySelector('.wa-chat-time');
         let previewBody = m.body || '';
-        if (m.attachment_url && previewBody) previewBody = `📷 ${previewBody}`;
-        else if (m.attachment_url) previewBody = '📷 Photo';
+        if (m.attachment_url && isImgAtt && previewBody) previewBody = `📷 ${previewBody}`;
+        else if (m.attachment_url && isImgAtt) previewBody = '📷 Photo';
+        else if (m.attachment_url && previewBody) previewBody = `📎 ${previewBody}`;
+        else if (m.attachment_url) previewBody = `📎 ${m.attachment_name || 'File'}`;
         if (prev) prev.innerHTML = (mine ? '<span class="wa-preview-ticks" aria-hidden="true">✓✓</span> ' : '') + previewBody.replace(/</g, '&lt;');
         if (tm && m.time_short) tm.textContent = m.time_short;
       }
     };
+
+    // Delete sent message via AJAX
+    waFeed.addEventListener('click', async (e) => {
+      const delBtn = e.target.closest('.wa-msg-del-btn[data-del-msg-id]');
+      if (!delBtn) return;
+      const msgId = Number(delBtn.dataset.delMsgId) || 0;
+      if (!msgId) return;
+      if (!window.confirm('Delete this sent message for everyone in the chat?')) return;
+      delBtn.disabled = true;
+      try {
+        const r = await fetch('api/messages.php', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': waCsrf },
+          body: JSON.stringify({ op: 'delete_message', message_id: msgId, conversation_id: convId, csrf: waCsrf }),
+        });
+        const j = await r.json();
+        if (j && j.success) {
+          const el = waFeed.querySelector(`[data-message-id="${msgId}"]`);
+          if (el) el.remove();
+          pollConversations();
+        } else if (j && j.message) {
+          window.alert(j.message);
+        }
+      } catch (_) {
+        window.alert('Could not delete message right now.');
+      } finally {
+        delBtn.disabled = false;
+      }
+    });
 
     const pollMessages = async () => {
       try {
@@ -858,6 +945,13 @@ if (waShell) {
           });
         }
 
+        if (Array.isArray(j.data.deleted_ids)) {
+          j.data.deleted_ids.forEach((delId) => {
+            const delEl = waFeed.querySelector(`[data-message-id="${delId}"]`);
+            if (delEl) delEl.remove();
+          });
+        }
+
         if (Array.isArray(j.data.messages)) {
           j.data.messages.forEach(appendBubble);
         }
@@ -883,7 +977,7 @@ if (waShell) {
           fd.set('csrf', waCsrf);
           fd.set('conversation_id', String(convId));
           fd.set('body', text);
-          fd.set('image', uploadFile);
+          fd.set('attachment', uploadFile);
           r = await fetch('api/messages.php', {
             method: 'POST',
             credentials: 'same-origin',
