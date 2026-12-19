@@ -161,7 +161,10 @@ function feature_view(string $p, ?array $u): bool {
               </div>
             <?php endif; ?>
 
-            <?php foreach ($rows as $r):
+            <?php
+            $postIdx = 0;
+            foreach ($rows as $r):
+                $postIdx++;
                 $liked = filter_var($r['liked_by_me'], FILTER_VALIDATE_BOOLEAN);
                 $postTypeLabel = $typeLabels[$r['post_type']] ?? status_label((string)$r['post_type']);
                 ?>
@@ -262,6 +265,40 @@ function feature_view(string $p, ?array $u): bool {
                   </form>
                 <?php endif; ?>
               </article>
+
+              <?php if ($suggested && ($postIdx === 4 || ($postIdx > 4 && ($postIdx - 4) % 6 === 0))): ?>
+                <section class="panel mobile-connect-inline" aria-label="People to connect with">
+                  <div class="mobile-connect-head">
+                    <div>
+                      <span class="eyebrow">EXPAND YOUR NETWORK</span>
+                      <h2>People to connect</h2>
+                    </div>
+                    <a class="text-link" href="<?= url('network') ?>">See all</a>
+                  </div>
+                  <div class="mobile-connect-cards">
+                    <?php foreach (array_slice($suggested, 0, 3) as $person): ?>
+                      <div class="mobile-connect-item">
+                        <div class="post-author">
+                          <span class="avatar sm"><?= e(mb_strtoupper(mb_substr($person['name'], 0, 1))) ?></span>
+                          <div style="min-width:0;">
+                            <b><a href="<?= url('profile', ['id' => $person['id']]) ?>"><?= e($person['name']) ?></a></b>
+                            <small class="muted" style="display:block;"><?= e(ucfirst($person['role'])) ?><?= !empty($person['department']) ? ' · ' . e($person['department']) : '' ?></small>
+                          </div>
+                        </div>
+                        <?php if ($u['status'] === 'active'): ?>
+                          <form method="post" action="<?= url('network') ?>">
+                            <?= csrf() ?>
+                            <input type="hidden" name="op" value="request">
+                            <input type="hidden" name="return_to" value="feed">
+                            <input type="hidden" name="target_id" value="<?= $person['id'] ?>">
+                            <button class="button small soft">Connect</button>
+                          </form>
+                        <?php endif; ?>
+                      </div>
+                    <?php endforeach; ?>
+                  </div>
+                </section>
+              <?php endif; ?>
             <?php endforeach; ?>
           </section>
 
