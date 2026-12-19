@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/**/*.php": {
+      "runtime": "vercel-php@0.7.4",
+      "includeFiles": "{includes/**,config/config.example.php,index.php,uploads/.htaccess}"
+    }
+  },
+  "routes": [
+    {
+      "src": "^/assets/(.*)$",
+      "dest": "/assets/$1"
+    },
+    {
+      "src": "^/uploads/(.*)$",
+      "dest": "/uploads/$1"
+    },
+    {
+      "src": "^/api/(connections|messages|notifications)\\.php$",
+      "dest": "/api/$1.php"
+    },
+    {
+      "src": "^/(index\\.php)?$",
+      "dest": "/api/index.php"
+    },
+    {
+      "src": "^/(.*)$",
+      "dest": "/api/index.php"
+    }
+  ]
+}

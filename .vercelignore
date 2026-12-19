@@ -1,0 +1,8 @@
+config/config.php
+.git/
+.env
+.env.*
+database/*.py
+tests/
+university_network_master_specification.md
+PROGRESS.md

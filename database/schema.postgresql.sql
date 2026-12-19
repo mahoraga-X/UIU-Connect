@@ -544,3 +544,32 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs (created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs (entity_type, entity_id, created_at);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS connections_visibility VARCHAR(30) NOT NULL DEFAULT 'connected_people';
+ALTER TABLE posts ALTER COLUMN image_path TYPE TEXT;
+
+CREATE TABLE IF NOT EXISTS user_reports (
+  id BIGSERIAL PRIMARY KEY,
+  reporter_id BIGINT NOT NULL,
+  target_user_id BIGINT NOT NULL,
+  reason VARCHAR(255) NOT NULL,
+  details TEXT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'open',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS problem_reports (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  category VARCHAR(120) NOT NULL,
+  page_url VARCHAR(500) NULL,
+  description TEXT NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'open',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS php_sessions (
+  id VARCHAR(128) PRIMARY KEY,
+  data TEXT NOT NULL DEFAULT '',
+  updated_at BIGINT NOT NULL DEFAULT 0
+);

@@ -39,6 +39,7 @@
 ```text
 University Network/
 |-- api/
+|   |-- index.php                 # Vercel serverless front controller adapter
 |   |-- connections.php           # Live connection polling & state mutations
 |   |-- messages.php              # Real-time chat polling & AJAX message delivery
 |   `-- notifications.php         # Notification feed, unread counts & preferences API
@@ -69,7 +70,9 @@ University Network/
 |-- tests/
 |   `-- TEST_CHECKLIST.md         # Manual and functional verification checklist
 |-- uploads/                      # Protected file upload directory
-`-- index.php                     # Application front controller and layout shell
+|-- index.php                     # Application front controller and layout shell
+|-- vercel.json                   # Vercel runtime (vercel-php@0.7.4) and routing rules
+`-- .vercelignore                 # Excludes local private config from Vercel uploads
 ```
 
 ---
@@ -112,6 +115,15 @@ Open `http://127.0.0.1:8080/` in your browser.
    extension=pgsql
    ```
 2. Start **Apache** in the XAMPP Control Panel and visit `http://localhost/University%20Network/`.
+
+### 4. Deploy to Vercel
+This repository includes `vercel.json`, `api/index.php`, `.vercelignore`, environment-variable configuration in `config/config.example.php`, and NeonDB-backed PHP sessions (`php_sessions`) for stateless serverless execution.
+
+1. Import the repository into **Vercel** (select the `main` branch) or run `vercel --prod`.
+2. Under **Project Settings -> Environment Variables**, add your NeonDB PostgreSQL connection string as:
+   - `NEON_DATABASE_URL` or `DATABASE_URL` (e.g., `postgresql://...?sslmode=require&channel_binding=require`)
+   - Alternatively, set individual variables: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSLMODE=require`.
+3. Deploy. Static assets under `/assets/*` are served by Vercel CDN, `/api/*.php` endpoints map to their respective handlers, and all web routes resolve through `api/index.php` on PHP 8.3 (`vercel-php@0.7.4`).
 
 ---
 

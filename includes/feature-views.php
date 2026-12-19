@@ -188,7 +188,7 @@ function feature_view(string $p, ?array $u): bool {
 
                 <?php if (!empty($r['image_path'])): ?>
                   <div class="post-media">
-                    <img src="uploads/feed/<?= e(basename((string)$r['image_path'])) ?>" alt="Post attachment by <?= e($r['name']) ?>" loading="lazy">
+                    <img src="<?= e(post_image_src((string)$r['image_path'])) ?>" alt="Post attachment by <?= e($r['name']) ?>" loading="lazy">
                   </div>
                 <?php endif; ?>
 
@@ -1666,7 +1666,7 @@ function feature_view(string $p, ?array $u): bool {
 
                       <?php if (!empty($ap['image_path'])): ?>
                         <div class="post-media" style="margin:4px 0;">
-                          <img src="uploads/feed/<?= e(basename((string)$ap['image_path'])) ?>" alt="Post by <?= e($owner['name']) ?>" loading="lazy">
+                          <img src="<?= e(post_image_src((string)$ap['image_path'])) ?>" alt="Post by <?= e($owner['name']) ?>" loading="lazy">
                         </div>
                       <?php endif; ?>
 

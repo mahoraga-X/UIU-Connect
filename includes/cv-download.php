@@ -45,6 +45,22 @@ if (!$allowed) {
 $base = realpath($config['upload_dir']);
 $file = $base ? realpath($base . DIRECTORY_SEPARATOR . basename($r['cv_path'])) : false;
 if (!$base || !$file || !str_starts_with($file, $base . DIRECTORY_SEPARATOR) || !is_file($file)) {
+    if (str_ends_with(strtolower((string)$r['cv_path']), '.pdf')) {
+        require_once __DIR__ . '/harvard-cv.php';
+        $data = load_portfolio_data($student);
+        if ($data) {
+            if ((int)$u['id'] !== $student) {
+                db()->prepare('INSERT INTO cv_download_logs(student_user_id,downloaded_by,created_at) VALUES(?,?,CURRENT_TIMESTAMP)')->execute([$student, $u['id']]);
+            }
+            $pdf = build_harvard_cv_pdf($data);
+            header('Content-Type: application/pdf');
+            header('Content-Length: ' . strlen($pdf));
+            header('Content-Disposition: attachment; filename="student-cv.pdf"');
+            header('X-Content-Type-Options: nosniff');
+            echo $pdf;
+            exit;
+        }
+    }
     http_response_code(404);
     exit('CV unavailable.');
 }

@@ -224,12 +224,18 @@ function handle_action(string $p): void {
                     throw new RuntimeException('Choose a JPG, PNG, or WebP image under 5 MB.');
                 }
                 $dir = __DIR__ . '/uploads/feed';
-                if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
-                    throw new RuntimeException('Image storage is unavailable.');
-                }
-                $image = bin2hex(random_bytes(20)) . '.' . $types[$mime];
-                if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $image)) {
-                    throw new RuntimeException('Could not save the image.');
+                $canWriteLocal = !is_vercel_env() && ((is_dir($dir) && is_writable($dir)) || (!is_dir($dir) && @mkdir($dir, 0755, true)));
+                if ($canWriteLocal) {
+                    $image = bin2hex(random_bytes(20)) . '.' . $types[$mime];
+                    if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $image)) {
+                        throw new RuntimeException('Could not save the image.');
+                    }
+                } else {
+                    $bytes = @file_get_contents($f['tmp_name']);
+                    if ($bytes === false) {
+                        throw new RuntimeException('Could not read the uploaded image.');
+                    }
+                    $image = 'data:' . $mime . ';base64,' . base64_encode($bytes);
                 }
             }
             if ($content === '' && !$image) {
@@ -243,7 +249,7 @@ function handle_action(string $p): void {
                     notify_mentions($content, (int)$u['id'], (string)$u['name'], 'post', $newPostId);
                 }
             } catch (Throwable $e) {
-                if ($image && is_file(__DIR__ . '/uploads/feed/' . $image)) {
+                if ($image && !str_starts_with($image, 'data:image/') && is_file(__DIR__ . '/uploads/feed/' . $image)) {
                     unlink(__DIR__ . '/uploads/feed/' . $image);
                 }
                 throw $e;
