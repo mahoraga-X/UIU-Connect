@@ -1012,30 +1012,42 @@ function feature_view_more(string $p, ?array $u): bool {
                 ->execute([$cid, $uid]);
         }
 
-        $q = db()->prepare("SELECT DISTINCT c.id, c.type, c.club_id,
-                COALESCE(cp2.user_id, c.club_id) AS peer_id,
-                COALESCE(u.name, cl.name, 'Club inbox') AS peer_name,
-                u.role AS peer_role,
-                COALESCE(sp.photo_path, ap.photo_path, fp.photo_path, cl.logo_path) AS peer_photo,
+        $q = db()->prepare("SELECT c.id, c.type, c.club_id,
+                peer.id AS peer_id,
+                CASE
+                    WHEN c.type = 'group' THEN COALESCE(NULLIF(c.title, ''), 'Group chat')
+                    WHEN c.type = 'club_inquiry' THEN COALESCE(cl.name, 'Club inbox')
+                    ELSE COALESCE(peer.name, 'UIU Connect member')
+                END AS peer_name,
+                peer.role AS peer_role,
+                (peer.id IS NOT NULL AND peer.last_active_at IS NOT NULL AND peer.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS peer_is_online,
+                (c.type = 'group' AND c.avatar_path IS NOT NULL AND c.avatar_path <> '') AS has_group_avatar,
+                (SELECT COUNT(*) FROM conversation_participants cp_cnt WHERE cp_cnt.conversation_id = c.id) AS member_count,
+                (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND cp_on.user_id <> ? AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
                 (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
+                (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_has_image,
                 (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
                 (SELECT sender_user_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_sender_id,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_user_id <> ? AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)) AS unread_count
             FROM conversations c
             LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
             LEFT JOIN club_representatives cr ON cr.club_id = c.club_id AND cr.user_id = ? AND cr.role IN ('primary_admin', 'officer')
-            LEFT JOIN conversation_participants cp2 ON cp2.conversation_id = c.id AND cp2.user_id <> ?
-            LEFT JOIN users u ON u.id = cp2.user_id
-            LEFT JOIN student_profiles sp ON sp.user_id = cp2.user_id
-            LEFT JOIN alumni_profiles ap ON ap.user_id = cp2.user_id
-            LEFT JOIN faculty_profiles fp ON fp.user_id = cp2.user_id
+            LEFT JOIN LATERAL (
+                SELECT u2.id, u2.name, u2.role, u2.last_active_at
+                FROM conversation_participants cp2
+                JOIN users u2 ON u2.id = cp2.user_id
+                WHERE c.type = 'direct' AND cp2.conversation_id = c.id AND cp2.user_id <> ?
+                ORDER BY cp2.user_id ASC
+                LIMIT 1
+            ) peer ON TRUE
             LEFT JOIN club_profiles cl ON cl.id = c.club_id
             WHERE cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL
             ORDER BY last_at DESC NULLS LAST, c.id DESC");
-        $q->execute([$uid, $uid, $uid, $uid]);
+        $q->execute([$uid, $uid, $uid, $uid, $uid]);
         $convs = $q->fetchAll();
 
         $contactsQ = db()->prepare("SELECT u.id, u.name, u.role,
+                (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online,
                 EXISTS(
                     SELECT 1 FROM connections c
                     WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), u.id)
@@ -1046,11 +1058,17 @@ function feature_view_more(string $p, ?array $u): bool {
             WHERE u.status = 'active' AND u.id <> ?
               AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))
             ORDER BY is_connected DESC,
+                     is_online DESC,
                      CASE u.role WHEN 'faculty' THEN 1 WHEN 'alumni' THEN 2 WHEN 'student' THEN 3 WHEN 'club' THEN 4 ELSE 5 END,
                      u.name ASC
             LIMIT 150");
         $contactsQ->execute([$uid, $uid, $uid, $uid, $uid]);
         $contacts = $contactsQ->fetchAll();
+
+        $connectedContacts = array_values(array_filter(
+            $contacts,
+            static fn (array $ct): bool => filter_var($ct['is_connected'] ?? false, FILTER_VALIDATE_BOOLEAN)
+        ));
 
         $existingDirectPeerIds = [];
         foreach ($convs as $c) {
@@ -1059,8 +1077,8 @@ function feature_view_more(string $p, ?array $u): bool {
             }
         }
         $connectedNewContacts = array_values(array_filter(
-            $contacts,
-            static fn (array $ct): bool => !empty($ct['is_connected']) && !isset($existingDirectPeerIds[(int)$ct['id']])
+            $connectedContacts,
+            static fn (array $ct): bool => !isset($existingDirectPeerIds[(int)$ct['id']])
         ));
 
         $activeConv = null;
@@ -1118,7 +1136,7 @@ function feature_view_more(string $p, ?array $u): bool {
         };
         ?>
         <div class="wa-shell <?= $activeConv ? 'has-active-chat' : '' ?>" id="wa-shell" data-uid="<?= $uid ?>" data-csrf="<?= e($_SESSION['csrf_token'] ?? '') ?>">
-          <!-- Left Sidebar: Chats List & New Chat Drawer -->
+          <!-- Left Sidebar: Chats List & New Chat / New Group Drawers -->
           <aside class="wa-sidebar" aria-label="Chats">
             <header class="wa-side-head">
               <div class="wa-side-user">
@@ -1126,6 +1144,9 @@ function feature_view_more(string $p, ?array $u): bool {
                 <h1>Chats</h1>
               </div>
               <div class="wa-head-actions">
+                <button type="button" id="wa-new-group-btn" class="wa-icon-btn" title="New group chat" aria-label="Create group chat" aria-expanded="false" aria-controls="wa-new-group-drawer">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                </button>
                 <button type="button" id="wa-new-chat-btn" class="wa-icon-btn" title="New chat" aria-label="Start new chat" aria-expanded="false" aria-controls="wa-new-chat-drawer">
                   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                 </button>
@@ -1140,6 +1161,7 @@ function feature_view_more(string $p, ?array $u): bool {
               <div class="wa-filter-pills" role="tablist" aria-label="Filter chats">
                 <button type="button" class="wa-pill is-active" data-wa-filter="all" aria-selected="true">All</button>
                 <button type="button" class="wa-pill" data-wa-filter="unread" aria-selected="false">Unread</button>
+                <button type="button" class="wa-pill" data-wa-filter="groups" aria-selected="false">Groups</button>
                 <button type="button" class="wa-pill" data-wa-filter="clubs" aria-selected="false">Clubs</button>
               </div>
             </div>
@@ -1155,17 +1177,29 @@ function feature_view_more(string $p, ?array $u): bool {
               <div class="wa-drawer-search">
                 <input id="wa-contact-search" type="search" placeholder="Search students, alumni, faculty, clubs..." aria-label="Search contacts">
               </div>
+              <button type="button" id="wa-drawer-open-group" class="wa-group-shortcut">
+                <span class="wa-avatar sm">👥</span>
+                <span class="wa-contact-meta">
+                  <b>New group chat</b>
+                  <small>Create a group with your connected people</small>
+                </span>
+              </button>
               <div id="wa-contact-list" class="wa-contact-list">
-                <?php foreach ($contacts as $ct): ?>
+                <?php foreach ($contacts as $ct):
+                    $ctOnline = filter_var($ct['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    ?>
                   <form method="post" action="<?= url('messages') ?>" class="wa-contact-form" data-contact-name="<?= e(strtolower($ct['name'] . ' ' . $ct['role'])) ?>">
                     <?= csrf() ?>
                     <input type="hidden" name="op" value="start_direct">
                     <input type="hidden" name="target_id" value="<?= (int)$ct['id'] ?>">
                     <button type="submit" class="wa-contact-btn">
-                      <span class="wa-avatar sm"><?= e(mb_strtoupper(mb_substr($ct['name'], 0, 1))) ?></span>
+                      <span class="wa-avatar sm">
+                        <?= e(mb_strtoupper(mb_substr($ct['name'], 0, 1))) ?>
+                        <span class="wa-presence-dot <?= $ctOnline ? 'is-online' : 'is-offline' ?>" title="<?= $ctOnline ? 'Online' : 'Offline' ?>" aria-hidden="true"></span>
+                      </span>
                       <span class="wa-contact-meta">
                         <b><?= e($ct['name']) ?></b>
-                        <small><?= e(ucfirst($ct['role'])) ?></small>
+                        <small><?= e(ucfirst($ct['role'])) ?> · <?= $ctOnline ? 'online' : 'offline' ?></small>
                       </span>
                     </button>
                   </form>
@@ -1173,28 +1207,107 @@ function feature_view_more(string $p, ?array $u): bool {
               </div>
             </div>
 
+            <!-- Inline Create Group Chat Drawer (Connected Users Only) -->
+            <div id="wa-new-group-drawer" class="wa-new-drawer" hidden>
+              <div class="wa-drawer-head">
+                <button type="button" id="wa-close-group-drawer-btn" class="wa-icon-btn" aria-label="Back to chats">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+                </button>
+                <strong>New group chat</strong>
+              </div>
+              <form method="post" enctype="multipart/form-data" action="<?= url('messages') ?>" id="wa-create-group-form" class="wa-group-form">
+                <?= csrf() ?>
+                <input type="hidden" name="op" value="create_group">
+                <div class="wa-group-setup">
+                  <label class="wa-group-photo-picker" title="Add group picture">
+                    <img id="wa-group-photo-preview" src="" alt="Group picture preview" hidden>
+                    <span id="wa-group-photo-placeholder" class="wa-group-photo-placeholder">📷<small>Photo</small></span>
+                    <input type="file" id="wa-group-photo-input" name="group_photo" accept="image/jpeg,image/png,image/webp" hidden>
+                  </label>
+                  <div class="wa-group-title-box">
+                    <input type="text" name="title" id="wa-group-title-input" required maxlength="120" placeholder="Group name (e.g. CSE 410 Project Team)">
+                    <small class="muted" id="wa-group-selected-count">Select connected people below (0 selected)</small>
+                  </div>
+                </div>
+                <div class="wa-drawer-search">
+                  <input id="wa-group-member-search" type="search" placeholder="Filter connected members..." aria-label="Filter connected members">
+                </div>
+                <div id="wa-group-member-list" class="wa-contact-list">
+                  <?php if (!$connectedContacts): ?>
+                    <div class="wa-side-empty">
+                      <p>No connections yet</p>
+                      <small>Connect with students, alumni, or faculty in <a class="text-link" href="<?= url('network') ?>">Network</a> before adding them to a group chat.</small>
+                    </div>
+                  <?php else: ?>
+                    <?php foreach ($connectedContacts as $cc):
+                        $ccOnline = filter_var($cc['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                        ?>
+                      <label class="wa-group-member-row" data-member-name="<?= e(strtolower($cc['name'] . ' ' . $cc['role'])) ?>">
+                        <input type="checkbox" name="member_ids[]" value="<?= (int)$cc['id'] ?>" class="wa-group-member-cb">
+                        <span class="wa-avatar sm">
+                          <?= e(mb_strtoupper(mb_substr($cc['name'], 0, 1))) ?>
+                          <span class="wa-presence-dot <?= $ccOnline ? 'is-online' : 'is-offline' ?>" aria-hidden="true"></span>
+                        </span>
+                        <span class="wa-contact-meta">
+                          <b><?= e($cc['name']) ?></b>
+                          <small><?= e(ucfirst($cc['role'])) ?> · <?= $ccOnline ? 'online' : 'offline' ?></small>
+                        </span>
+                      </label>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </div>
+                <div class="wa-group-submit-bar">
+                  <button type="submit" id="wa-group-create-submit" class="button full" <?= !$connectedContacts ? 'disabled' : '' ?>>Create group chat</button>
+                </div>
+              </form>
+            </div>
+
             <div class="wa-chat-list" id="wa-chat-list">
               <?php if (!$convs && !$connectedNewContacts): ?>
                 <div class="wa-side-empty">
                   <p>No chats yet</p>
-                  <small>Click the compose icon above to message any UIU member or club.</small>
+                  <small>Click the compose or group icon above to message any UIU member or connected group.</small>
                 </div>
               <?php else: ?>
                 <?php foreach ($convs as $c):
                     $isActive = (int)$c['id'] === $cid;
                     $unread = $isActive ? 0 : (int)$c['unread_count'];
                     $isMineLast = (int)($c['last_sender_id'] ?? 0) === $uid;
-                    $isClub = ($c['type'] ?? '') === 'club_inquiry' || ($c['peer_role'] ?? '') === 'club';
+                    $ctype = (string)($c['type'] ?? 'direct');
+                    $isGroup = $ctype === 'group';
+                    $isClub = $ctype === 'club_inquiry' || ($c['peer_role'] ?? '') === 'club';
+                    $peerOnline = filter_var($c['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    $hasGrpAvatar = filter_var($c['has_group_avatar'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    $lastHasImage = filter_var($c['last_has_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    $lastBody = trim((string)($c['last_body'] ?? ''));
+                    if ($lastHasImage && $lastBody !== '') {
+                        $previewText = '📷 ' . $lastBody;
+                    } elseif ($lastHasImage) {
+                        $previewText = '📷 Photo';
+                    } elseif ($lastBody !== '') {
+                        $previewText = $lastBody;
+                    } else {
+                        $previewText = 'Tap to start chatting';
+                    }
                     ?>
                   <a class="wa-chat-item <?= $isActive ? 'is-active' : '' ?>"
                      href="<?= url('messages', ['conversation_id' => $c['id']]) ?>"
                      data-conv-id="<?= (int)$c['id'] ?>"
-                     data-search="<?= e(strtolower((string)$c['peer_name'] . ' ' . ($c['peer_role'] ?? '') . ' ' . ($c['last_body'] ?? ''))) ?>"
+                     data-conv-type="<?= e($ctype) ?>"
+                     data-peer-id="<?= (int)($c['peer_id'] ?? 0) ?>"
+                     data-search="<?= e(strtolower((string)$c['peer_name'] . ' ' . ($c['peer_role'] ?? '') . ' ' . $lastBody)) ?>"
                      data-unread="<?= $unread > 0 ? '1' : '0' ?>"
+                     data-group="<?= $isGroup ? '1' : '0' ?>"
                      data-club="<?= $isClub ? '1' : '0' ?>">
                     <span class="wa-avatar">
-                      <?= e(mb_strtoupper(mb_substr((string)$c['peer_name'], 0, 1))) ?>
-                      <span class="wa-online-dot" aria-hidden="true"></span>
+                      <?php if ($isGroup && $hasGrpAvatar): ?>
+                        <img class="wa-avatar-img" src="<?= e(conv_avatar_src('1', (int)$c['id'])) ?>" alt="<?= e($c['peer_name']) ?>">
+                      <?php else: ?>
+                        <?= e($isGroup ? '👥' : mb_strtoupper(mb_substr((string)$c['peer_name'], 0, 1))) ?>
+                      <?php endif; ?>
+                      <?php if ($ctype === 'direct'): ?>
+                        <span class="wa-presence-dot <?= $peerOnline ? 'is-online' : 'is-offline' ?>" title="<?= $peerOnline ? 'Online' : 'Offline' ?>" aria-hidden="true"></span>
+                      <?php endif; ?>
                     </span>
                     <span class="wa-chat-meta">
                       <span class="wa-chat-top">
@@ -1206,7 +1319,7 @@ function feature_view_more(string $p, ?array $u): bool {
                           <?php if ($isMineLast): ?>
                             <span class="wa-preview-ticks" aria-hidden="true">✓✓</span>
                           <?php endif; ?>
-                          <?= e($c['last_body'] ?? 'Tap to start chatting') ?>
+                          <?= e($previewText) ?>
                         </span>
                         <?php if ($unread > 0): ?>
                           <span class="wa-unread-pill"><?= $unread ?></span>
@@ -1218,11 +1331,15 @@ function feature_view_more(string $p, ?array $u): bool {
 
                 <?php if ($connectedNewContacts): ?>
                   <div class="wa-list-subhead" id="wa-connected-subhead">Connected · Start chatting</div>
-                  <?php foreach ($connectedNewContacts as $cnc): ?>
+                  <?php foreach ($connectedNewContacts as $cnc):
+                      $cncOnline = filter_var($cnc['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                      ?>
                     <form method="post" action="<?= url('messages') ?>"
                           class="wa-chat-item wa-connected-item"
+                          data-peer-id="<?= (int)$cnc['id'] ?>"
                           data-search="<?= e(strtolower($cnc['name'] . ' ' . $cnc['role'] . ' connected')) ?>"
                           data-unread="0"
+                          data-group="0"
                           data-club="<?= $cnc['role'] === 'club' ? '1' : '0' ?>">
                       <?= csrf() ?>
                       <input type="hidden" name="op" value="start_direct">
@@ -1230,12 +1347,12 @@ function feature_view_more(string $p, ?array $u): bool {
                       <button type="submit" class="wa-chat-btn-row">
                         <span class="wa-avatar">
                           <?= e(mb_strtoupper(mb_substr($cnc['name'], 0, 1))) ?>
-                          <span class="wa-online-dot" aria-hidden="true"></span>
+                          <span class="wa-presence-dot <?= $cncOnline ? 'is-online' : 'is-offline' ?>" title="<?= $cncOnline ? 'Online' : 'Offline' ?>" aria-hidden="true"></span>
                         </span>
                         <span class="wa-chat-meta">
                           <span class="wa-chat-top">
                             <b><?= e($cnc['name']) ?></b>
-                            <small class="wa-chat-time">Connected</small>
+                            <small class="wa-chat-time"><?= $cncOnline ? 'online' : 'offline' ?></small>
                           </span>
                           <span class="wa-chat-bottom">
                             <span class="wa-chat-preview"><?= e(ucfirst($cnc['role'])) ?> · Tap to start chat</span>
@@ -1252,6 +1369,7 @@ function feature_view_more(string $p, ?array $u): bool {
           <!-- Right Panel: Active WhatsApp Conversation -->
           <section class="wa-main" aria-label="Conversation">
             <?php if ($activeConv):
+                $activeType = (string)($activeConv['type'] ?? 'direct');
                 $prStmt = db()->prepare('SELECT MAX(last_read_at) FROM conversation_participants WHERE conversation_id=? AND user_id<>?');
                 $prStmt->execute([$cid, $uid]);
                 $peerLastRead = $prStmt->fetchColumn() ?: null;
@@ -1260,32 +1378,114 @@ function feature_view_more(string $p, ?array $u): bool {
                 $m = db()->prepare("SELECT m.*, u.name FROM messages m JOIN users u ON u.id = m.sender_user_id WHERE m.conversation_id = ? AND u.status = 'active' ORDER BY m.id ASC LIMIT 250");
                 $m->execute([$cid]);
                 $msgs = $m->fetchAll();
-                $peerSub = ($activeConv['type'] ?? '') === 'club_inquiry'
-                    ? 'Club official inquiry'
-                    : (!empty($activeConv['peer_role']) ? ucfirst((string)$activeConv['peer_role']) . ' · online' : 'UIU Connect member');
+
+                $groupMembers = [];
+                if ($activeType === 'group') {
+                    $gmQ = db()->prepare("SELECT u.id, u.name, u.role,
+                            (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online
+                        FROM conversation_participants cp
+                        JOIN users u ON u.id = cp.user_id
+                        WHERE cp.conversation_id = ?
+                        ORDER BY is_online DESC, u.name ASC");
+                    $gmQ->execute([$cid]);
+                    $groupMembers = $gmQ->fetchAll();
+                }
+
+                $activePeerOnline = filter_var($activeConv['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                $activeGrpAvatar = filter_var($activeConv['has_group_avatar'] ?? false, FILTER_VALIDATE_BOOLEAN);
                 ?>
               <header class="wa-chat-head">
                 <div class="wa-chat-head-left">
                   <a href="<?= url('messages') ?>" class="wa-icon-btn wa-back-mobile" aria-label="Back to all chats">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
                   </a>
-                  <span class="wa-avatar"><?= e(mb_strtoupper(mb_substr((string)$activeConv['peer_name'], 0, 1))) ?></span>
+                  <span class="wa-avatar">
+                    <?php if ($activeType === 'group' && $activeGrpAvatar): ?>
+                      <img class="wa-avatar-img" src="<?= e(conv_avatar_src('1', $cid)) ?>" alt="<?= e($activeConv['peer_name']) ?>">
+                    <?php else: ?>
+                      <?= e($activeType === 'group' ? '👥' : mb_strtoupper(mb_substr((string)$activeConv['peer_name'], 0, 1))) ?>
+                    <?php endif; ?>
+                    <?php if ($activeType === 'direct'): ?>
+                      <span id="wa-head-presence-dot" class="wa-presence-dot <?= $activePeerOnline ? 'is-online' : 'is-offline' ?>" aria-hidden="true"></span>
+                    <?php endif; ?>
+                  </span>
                   <div class="wa-peer-info">
                     <h2><?= e($activeConv['peer_name']) ?></h2>
-                    <small><?= e($peerSub) ?></small>
+                    <small id="wa-peer-status" data-conv-type="<?= e($activeType) ?>" data-peer-role="<?= e(ucfirst((string)($activeConv['peer_role'] ?? ''))) ?>">
+                      <?php if ($activeType === 'club_inquiry'): ?>
+                        Club official inquiry
+                      <?php elseif ($activeType === 'group'): ?>
+                        <?= (int)$activeConv['member_count'] ?> members · <?= (int)$activeConv['group_online_count'] ?> online
+                      <?php else: ?>
+                        <span class="wa-status-inline <?= $activePeerOnline ? 'is-online' : 'is-offline' ?>">
+                          <?= e(!empty($activeConv['peer_role']) ? ucfirst((string)$activeConv['peer_role']) . ' · ' : '') ?><?= $activePeerOnline ? 'online' : 'offline' ?>
+                        </span>
+                      <?php endif; ?>
+                    </small>
                   </div>
                 </div>
                 <div class="wa-head-actions">
                   <button type="button" id="wa-inchat-search-btn" class="wa-icon-btn" title="Search in chat" aria-label="Search in chat" aria-expanded="false">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                   </button>
-                  <?php if (($activeConv['type'] ?? '') === 'direct' && !empty($activeConv['peer_id'])): ?>
+                  <?php if ($activeType === 'group'): ?>
+                    <button type="button" id="wa-group-info-btn" class="wa-icon-btn" title="Group info &amp; photo" aria-label="Group info and settings">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                    </button>
+                  <?php elseif ($activeType === 'direct' && !empty($activeConv['peer_id'])): ?>
                     <a class="wa-icon-btn" href="<?= url('profile', ['id' => (int)$activeConv['peer_id']]) ?>" title="View profile" aria-label="View profile">
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                     </a>
                   <?php endif; ?>
                 </div>
               </header>
+
+              <?php if ($activeType === 'group'): ?>
+                <div id="wa-group-info-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="wa-group-info-title" hidden>
+                  <div class="up-report-card">
+                    <div class="up-report-head">
+                      <h3 id="wa-group-info-title">Group details &amp; members (<?= count($groupMembers) ?>)</h3>
+                      <button type="button" class="up-report-close" id="wa-group-info-close" aria-label="Close group info">✕</button>
+                    </div>
+                    <form method="post" enctype="multipart/form-data" action="<?= url('messages') ?>" class="up-report-form" style="margin-bottom:14px;">
+                      <?= csrf() ?>
+                      <input type="hidden" name="op" value="update_group">
+                      <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                      <label class="up-report-details">Group name
+                        <input type="text" name="title" required maxlength="120" value="<?= e($activeConv['peer_name']) ?>">
+                      </label>
+                      <label class="up-report-details">Change group picture (optional)
+                        <input type="file" name="group_photo" accept="image/jpeg,image/png,image/webp">
+                      </label>
+                      <div class="up-report-actions">
+                        <button type="submit" class="button small">Save group info</button>
+                      </div>
+                    </form>
+                    <div class="wa-group-members-panel">
+                      <span class="eyebrow">MEMBERS</span>
+                      <div class="stack" style="margin-top:8px;">
+                        <?php foreach ($groupMembers as $gm):
+                            $gmOnline = filter_var($gm['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                            ?>
+                          <div class="list-row">
+                            <div class="wa-chat-head-left">
+                              <span class="wa-avatar sm">
+                                <?= e(mb_strtoupper(mb_substr($gm['name'], 0, 1))) ?>
+                                <span class="wa-presence-dot <?= $gmOnline ? 'is-online' : 'is-offline' ?>" aria-hidden="true"></span>
+                              </span>
+                              <div>
+                                <strong><a href="<?= url('profile', ['id' => $gm['id']]) ?>"><?= e($gm['name']) ?></a></strong>
+                                <small><?= e(ucfirst($gm['role'])) ?> · <?= $gmOnline ? 'online' : 'offline' ?></small>
+                              </div>
+                            </div>
+                            <span class="pill <?= $gmOnline ? 'active' : '' ?>"><?= $gmOnline ? 'Online' : 'Offline' ?></span>
+                          </div>
+                        <?php endforeach; ?>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              <?php endif; ?>
 
               <div id="wa-inchat-search-bar" class="wa-inchat-search" hidden>
                 <input id="wa-inchat-search-input" type="search" placeholder="Search messages in this chat..." aria-label="Search messages">
@@ -1295,7 +1495,7 @@ function feature_view_more(string $p, ?array $u): bool {
               <div class="wa-feed" id="message-feed" data-conversation="<?= $cid ?>" data-uid="<?= $uid ?>">
                 <?php if (!$msgs): ?>
                   <div class="wa-date-pill"><span>Today</span></div>
-                  <div class="wa-sys-notice">Messages stay inside UIU Connect. Say hi to start the conversation!</div>
+                  <div class="wa-sys-notice">Messages stay inside UIU Connect. Say hi or share a picture to start chatting!</div>
                 <?php else:
                     $prevDay = '';
                     $prevSender = 0;
@@ -1312,16 +1512,25 @@ function feature_view_more(string $p, ?array $u): bool {
                         $prevSender = (int)$msg['sender_user_id'];
                         $msgTs = strtotime((string)$msg['created_at'] . ' UTC') ?: 0;
                         $isRead = $peerReadTs > 0 && $msgTs <= $peerReadTs;
+                        $attUrl = chat_image_src($msg['attachment_path'] ?? '', (int)$msg['id']);
+                        $bodyStr = trim((string)($msg['body'] ?? ''));
                         ?>
-                    <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?>"
+                    <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?> <?= $attUrl !== '' ? 'has-photo' : '' ?>"
                          data-message-id="<?= (int)$msg['id'] ?>"
                          data-created-ts="<?= $msgTs ?>"
-                         data-msg-text="<?= e(strtolower((string)$msg['body'])) ?>">
-                      <?php if (!$isMine && !$grouped && ($activeConv['type'] ?? '') === 'club_inquiry'): ?>
+                         data-msg-text="<?= e(strtolower($bodyStr)) ?>">
+                      <?php if (!$isMine && !$grouped && in_array($activeType, ['club_inquiry', 'group'], true)): ?>
                         <b class="wa-sender-tag"><?= e($msg['name']) ?></b>
                       <?php endif; ?>
+                      <?php if ($attUrl !== ''): ?>
+                        <a href="<?= e($attUrl) ?>" target="_blank" rel="noopener noreferrer" class="wa-msg-photo-link">
+                          <img src="<?= e($attUrl) ?>" alt="Shared photo in chat" class="wa-msg-img" loading="lazy">
+                        </a>
+                      <?php endif; ?>
                       <div class="wa-msg-content">
-                        <span class="wa-msg-text"><?= content($msg['body']) ?></span>
+                        <?php if ($bodyStr !== ''): ?>
+                          <span class="wa-msg-text"><?= content($bodyStr) ?></span>
+                        <?php endif; ?>
                         <span class="wa-msg-meta">
                           <small><?= e($waMsgTime($msg['created_at'])) ?></small>
                           <?php if ($isMine): ?>
@@ -1337,20 +1546,32 @@ function feature_view_more(string $p, ?array $u): bool {
               </div>
 
               <div class="wa-composer-wrap">
+                <div id="wa-img-preview" class="wa-img-preview" hidden>
+                  <img id="wa-img-preview-thumb" src="" alt="Selected picture">
+                  <div class="wa-img-preview-info">
+                    <strong id="wa-img-preview-name">Selected picture</strong>
+                    <small class="muted">Ready to send</small>
+                  </div>
+                  <button type="button" id="wa-img-preview-remove" class="wa-icon-btn" aria-label="Remove selected picture">✕</button>
+                </div>
                 <div id="wa-emoji-pop" class="wa-emoji-pop" hidden>
                   <?php foreach (['👍', '❤️', '😂', '🎉', '🔥', '👏', '😊', '🤔', '🙌', '✅', '🚀', '🎓'] as $emo): ?>
                     <button type="button" class="wa-emoji-choice" data-emoji="<?= $emo ?>"><?= $emo ?></button>
                   <?php endforeach; ?>
                 </div>
-                <form method="post" action="<?= url('messages') ?>" id="wa-send-form" class="wa-composer">
+                <form method="post" enctype="multipart/form-data" action="<?= url('messages') ?>" id="wa-send-form" class="wa-composer">
                   <?= csrf() ?>
                   <input type="hidden" name="op" value="send">
                   <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                  <input type="file" id="wa-msg-image" name="image" accept="image/jpeg,image/png,image/webp" hidden>
                   <button type="button" id="wa-emoji-btn" class="wa-icon-btn" title="Insert emoji" aria-label="Insert emoji" aria-expanded="false">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
                   </button>
+                  <button type="button" id="wa-attach-btn" class="wa-icon-btn" title="Share picture" aria-label="Share picture">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  </button>
                   <div class="wa-input-pill">
-                    <textarea id="wa-msg-input" name="body" rows="1" required maxlength="2000" placeholder="Type a message" aria-label="Type a message"></textarea>
+                    <textarea id="wa-msg-input" name="body" rows="1" maxlength="2000" placeholder="Type a message" aria-label="Type a message"></textarea>
                   </div>
                   <button type="submit" id="wa-send-btn" class="wa-send-btn" title="Send message" aria-label="Send message">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>

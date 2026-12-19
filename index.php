@@ -88,6 +88,7 @@ function handle_action(string $p): void {
             session_regenerate_id(true);
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             $_SESSION['user'] = ['id' => $id, 'name' => $name, 'email' => $email, 'role' => $role, 'status' => $status];
+            touch_user_presence($id, true);
             if ($status === 'active') {
                 flash('Account created as ' . ucfirst($role) . ' and ready for testing.');
                 go($role === 'admin' ? 'admin' : 'feed');
@@ -108,9 +109,17 @@ function handle_action(string $p): void {
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             unset($u['password_hash']);
             $_SESSION['user'] = $u;
+            touch_user_presence((int)$u['id'], true);
             go($u['status'] === 'active' ? ($u['role'] === 'admin' ? 'admin' : 'feed') : 'verify');
 
         case 'logout':
+            $logoutUid = (int)(me()['id'] ?? 0);
+            if ($logoutUid > 0) {
+                try {
+                    db()->prepare('UPDATE users SET last_active_at=NULL WHERE id=?')->execute([$logoutUid]);
+                } catch (Throwable $e) {
+                }
+            }
             $_SESSION = [];
             session_regenerate_id(true);
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -389,7 +398,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=31">
+  <link rel="stylesheet" href="assets/css/app.css?v=32">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">

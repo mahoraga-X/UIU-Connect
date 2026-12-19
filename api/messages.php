@@ -46,8 +46,13 @@ try {
     $uid = (int)$u['id'];
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $raw = file_get_contents('php://input');
-        $jsonBody = (is_string($raw) && $raw !== '') ? (json_decode($raw, true) ?: []) : [];
+        $ctype = (string)($_SERVER['CONTENT_TYPE'] ?? '');
+        $isJson = str_contains(strtolower($ctype), 'application/json');
+        $jsonBody = [];
+        if ($isJson) {
+            $raw = file_get_contents('php://input');
+            $jsonBody = (is_string($raw) && $raw !== '') ? (json_decode($raw, true) ?: []) : [];
+        }
         $csrfToken = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf'] ?? ($jsonBody['csrf'] ?? '')));
         if (!hash_equals($_SESSION['csrf_token'] ?? '', $csrfToken)) {
             msg_json(false, 'Session expired. Reload and try again.', null, 419);
@@ -56,9 +61,6 @@ try {
         throttle('message:' . $uid, 45, 60);
         $cid = (int)($_POST['conversation_id'] ?? ($jsonBody['conversation_id'] ?? 0));
         $bodyText = trim((string)($_POST['body'] ?? ($jsonBody['body'] ?? '')));
-        if ($cid <= 0 || $bodyText === '') {
-            msg_json(false, 'Message cannot be empty.', null, 400);
-        }
         if (mb_strlen($bodyText) > 2000) {
             msg_json(false, 'Message is too long (max 2000 characters).', null, 400);
         }
@@ -76,8 +78,16 @@ try {
             }
         }
 
-        $ins = db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP) RETURNING id, created_at');
-        $ins->execute([$cid, $uid, $bodyText]);
+        $attachmentPath = null;
+        if (!empty($_FILES['image']['name'])) {
+            $attachmentPath = store_uploaded_image($_FILES['image'], 'chat', 1600);
+        }
+        if ($cid <= 0 || ($bodyText === '' && $attachmentPath === null)) {
+            msg_json(false, 'Write a message or attach a picture.', null, 400);
+        }
+
+        $ins = db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) RETURNING id, created_at');
+        $ins->execute([$cid, $uid, $bodyText, $attachmentPath]);
         $row = $ins->fetch();
 
         db()->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
@@ -89,12 +99,14 @@ try {
                 ->execute([$cid, $clubId]);
         }
 
+        $msgId = (int)$row['id'];
         msg_json(true, 'Sent', [
             'message' => [
-                'id' => (int)$row['id'],
+                'id' => $msgId,
                 'sender_user_id' => $uid,
                 'name' => $u['name'],
                 'body' => $bodyText,
+                'attachment_url' => $attachmentPath ? chat_image_src($attachmentPath, $msgId) : null,
                 'created_at' => (string)$row['created_at'],
                 'time_short' => wa_format_time((string)$row['created_at']),
                 'date_label' => wa_format_date_label((string)$row['created_at']),
@@ -105,31 +117,53 @@ try {
 
     $action = (string)($_GET['action'] ?? 'poll');
     if ($action === 'conversations') {
-        $q = db()->prepare("SELECT DISTINCT c.id, c.type, c.club_id,
-                COALESCE(cp2.user_id, c.club_id) AS peer_id,
-                COALESCE(u.name, cl.name, 'Club inbox') AS peer_name,
-                u.role AS peer_role,
+        $q = db()->prepare("SELECT c.id, c.type, c.club_id,
+                peer.id AS peer_id,
+                CASE
+                    WHEN c.type = 'group' THEN COALESCE(NULLIF(c.title, ''), 'Group chat')
+                    WHEN c.type = 'club_inquiry' THEN COALESCE(cl.name, 'Club inbox')
+                    ELSE COALESCE(peer.name, 'UIU Connect member')
+                END AS peer_name,
+                peer.role AS peer_role,
+                (peer.id IS NOT NULL AND peer.last_active_at IS NOT NULL AND peer.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS peer_is_online,
+                (c.type = 'group' AND c.avatar_path IS NOT NULL AND c.avatar_path <> '') AS has_group_avatar,
+                (SELECT COUNT(*) FROM conversation_participants cp_cnt WHERE cp_cnt.conversation_id = c.id) AS member_count,
+                (SELECT COUNT(*) FROM conversation_participants cp_on JOIN users u_on ON u_on.id = cp_on.user_id WHERE cp_on.conversation_id = c.id AND cp_on.user_id <> ? AND u_on.last_active_at IS NOT NULL AND u_on.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS group_online_count,
                 (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
+                (SELECT (attachment_path IS NOT NULL AND attachment_path <> '') FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_has_image,
                 (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
                 (SELECT sender_user_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_sender_id,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_user_id <> ? AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)) AS unread_count
             FROM conversations c
             LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
             LEFT JOIN club_representatives cr ON cr.club_id = c.club_id AND cr.user_id = ? AND cr.role IN ('primary_admin', 'officer')
-            LEFT JOIN conversation_participants cp2 ON cp2.conversation_id = c.id AND cp2.user_id <> ?
-            LEFT JOIN users u ON u.id = cp2.user_id
+            LEFT JOIN LATERAL (
+                SELECT u2.id, u2.name, u2.role, u2.last_active_at
+                FROM conversation_participants cp2
+                JOIN users u2 ON u2.id = cp2.user_id
+                WHERE c.type = 'direct' AND cp2.conversation_id = c.id AND cp2.user_id <> ?
+                ORDER BY cp2.user_id ASC
+                LIMIT 1
+            ) peer ON TRUE
             LEFT JOIN club_profiles cl ON cl.id = c.club_id
             WHERE cp.user_id IS NOT NULL OR cr.user_id IS NOT NULL
             ORDER BY last_at DESC NULLS LAST, c.id DESC");
-        $q->execute([$uid, $uid, $uid, $uid]);
+        $q->execute([$uid, $uid, $uid, $uid, $uid]);
         $rows = $q->fetchAll();
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
+            $r['peer_id'] = $r['peer_id'] ? (int)$r['peer_id'] : null;
+            $r['peer_is_online'] = filter_var($r['peer_is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $r['has_group_avatar'] = filter_var($r['has_group_avatar'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $r['avatar_url'] = $r['has_group_avatar'] ? ('api/media.php?conv=' . $r['id']) : null;
+            $r['member_count'] = (int)($r['member_count'] ?? 0);
+            $r['group_online_count'] = (int)($r['group_online_count'] ?? 0);
             $r['unread_count'] = (int)$r['unread_count'];
             $r['last_sender_id'] = $r['last_sender_id'] ? (int)$r['last_sender_id'] : null;
+            $r['last_has_image'] = filter_var($r['last_has_image'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $r['time_short'] = !empty($r['last_at']) ? wa_format_time((string)$r['last_at']) : '';
         }
-        msg_json(true, 'OK', ['conversations' => $rows]);
+        msg_json(true, 'OK', ['conversations' => $rows, 'unread_total' => unread_messages_count($uid)]);
     }
 
     $cid = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
@@ -141,9 +175,10 @@ try {
         msg_json(false, 'Invalid conversation.', null, 400);
     }
 
-    $q = db()->prepare("SELECT 1 FROM conversations c WHERE c.id=? AND (EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id=c.id AND cp.user_id=?) OR EXISTS(SELECT 1 FROM club_representatives cr JOIN users ru ON ru.id=cr.user_id WHERE cr.club_id=c.club_id AND cr.user_id=? AND ru.status='active' AND cr.role IN ('primary_admin','officer')))");
+    $q = db()->prepare("SELECT c.type FROM conversations c WHERE c.id=? AND (EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id=c.id AND cp.user_id=?) OR EXISTS(SELECT 1 FROM club_representatives cr JOIN users ru ON ru.id=cr.user_id WHERE cr.club_id=c.club_id AND cr.user_id=? AND ru.status='active' AND cr.role IN ('primary_admin','officer'))) LIMIT 1");
     $q->execute([$cid, $uid, $uid]);
-    if (!$q->fetch()) {
+    $convType = $q->fetchColumn();
+    if (!$convType) {
         msg_json(false, 'Access denied.', null, 403);
     }
 
@@ -156,7 +191,36 @@ try {
     $peerLastRead = $prQ->fetchColumn() ?: null;
     $peerReadTs = $peerLastRead ? (strtotime((string)$peerLastRead . ' UTC') ?: 0) : 0;
 
-    $m = db()->prepare("SELECT m.id, m.body, m.created_at, m.sender_user_id, u.name
+    $peerIsOnline = false;
+    $peerRole = '';
+    $groupOnlineCount = 0;
+    $groupMemberCount = 0;
+    if ($convType === 'direct') {
+        $pSt = db()->prepare("SELECT u.role, (u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS is_online
+            FROM conversation_participants cp
+            JOIN users u ON u.id = cp.user_id
+            WHERE cp.conversation_id = ? AND cp.user_id <> ?
+            LIMIT 1");
+        $pSt->execute([$cid, $uid]);
+        if ($prRow = $pSt->fetch()) {
+            $peerRole = (string)($prRow['role'] ?? '');
+            $peerIsOnline = filter_var($prRow['is_online'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        }
+    } elseif ($convType === 'group') {
+        $gSt = db()->prepare("SELECT
+                COUNT(*) AS total_cnt,
+                COUNT(*) FILTER (WHERE cp.user_id <> ? AND u.last_active_at IS NOT NULL AND u.last_active_at >= CURRENT_TIMESTAMP - INTERVAL '90 seconds') AS online_cnt
+            FROM conversation_participants cp
+            JOIN users u ON u.id = cp.user_id
+            WHERE cp.conversation_id = ?");
+        $gSt->execute([$uid, $cid]);
+        if ($gRow = $gSt->fetch()) {
+            $groupMemberCount = (int)($gRow['total_cnt'] ?? 0);
+            $groupOnlineCount = (int)($gRow['online_cnt'] ?? 0);
+        }
+    }
+
+    $m = db()->prepare("SELECT m.id, m.body, m.attachment_path, m.created_at, m.sender_user_id, u.name
         FROM messages m
         JOIN users u ON u.id = m.sender_user_id
         WHERE m.conversation_id = ? AND m.id > ? AND u.status = 'active'
@@ -166,6 +230,9 @@ try {
     foreach ($msgs as &$msg) {
         $msg['id'] = (int)$msg['id'];
         $msg['sender_user_id'] = (int)$msg['sender_user_id'];
+        $att = trim((string)($msg['attachment_path'] ?? ''));
+        unset($msg['attachment_path']);
+        $msg['attachment_url'] = $att !== '' ? chat_image_src($att, $msg['id']) : null;
         $msg['time_short'] = wa_format_time((string)$msg['created_at']);
         $msg['date_label'] = wa_format_date_label((string)$msg['created_at']);
         $msgTs = strtotime((string)$msg['created_at'] . ' UTC') ?: 0;
@@ -174,6 +241,11 @@ try {
 
     msg_json(true, 'OK', [
         'messages' => $msgs,
+        'conv_type' => $convType,
+        'peer_role' => $peerRole,
+        'peer_is_online' => $peerIsOnline,
+        'group_member_count' => $groupMemberCount,
+        'group_online_count' => $groupOnlineCount,
         'peer_last_read_at' => $peerLastRead,
         'peer_last_read_ts' => $peerReadTs,
         'unread_total' => unread_messages_count($uid),

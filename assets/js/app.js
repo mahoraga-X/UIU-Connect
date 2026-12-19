@@ -387,9 +387,11 @@ if (waShell) {
     chatItems().forEach((el) => {
       const text = el.dataset.search || '';
       const isUnread = el.dataset.unread === '1';
+      const isGroup = el.dataset.group === '1';
       const isClub = el.dataset.club === '1';
       let visible = !q || text.includes(q);
       if (visible && activeChatFilter === 'unread') visible = isUnread;
+      if (visible && activeChatFilter === 'groups') visible = isGroup;
       if (visible && activeChatFilter === 'clubs') visible = isClub;
       el.hidden = !visible;
     });
@@ -449,11 +451,186 @@ if (waShell) {
     });
   }
 
-  // Active Chat features (AJAX send, 3s polling, blue double-ticks, Enter-to-send, emoji, in-chat search)
+  // New Group Chat drawer (connected members + group name + group picture)
+  const newGroupBtn = document.getElementById('wa-new-group-btn');
+  const newGroupDrawer = document.getElementById('wa-new-group-drawer');
+  const closeGroupDrawerBtn = document.getElementById('wa-close-group-drawer-btn');
+  const openGroupFromChatBtn = document.getElementById('wa-drawer-open-group');
+  const groupPhotoInput = document.getElementById('wa-group-photo-input');
+  const groupPhotoPreview = document.getElementById('wa-group-photo-preview');
+  const groupPhotoPlaceholder = document.getElementById('wa-group-photo-placeholder');
+  const groupMemberSearch = document.getElementById('wa-group-member-search');
+  const groupSelectedCountEl = document.getElementById('wa-group-selected-count');
+  const groupCreateForm = document.getElementById('wa-create-group-form');
+
+  const openGroupDrawer = () => {
+    if (!newGroupDrawer) return;
+    if (newChatDrawer) {
+      newChatDrawer.hidden = true;
+      if (newChatBtn) newChatBtn.setAttribute('aria-expanded', 'false');
+    }
+    newGroupDrawer.hidden = false;
+    if (newGroupBtn) newGroupBtn.setAttribute('aria-expanded', 'true');
+    const titleInp = document.getElementById('wa-group-title-input');
+    if (titleInp) titleInp.focus();
+  };
+
+  if (newGroupBtn && newGroupDrawer) {
+    newGroupBtn.addEventListener('click', openGroupDrawer);
+  }
+  if (openGroupFromChatBtn) {
+    openGroupFromChatBtn.addEventListener('click', openGroupDrawer);
+  }
+  if (closeGroupDrawerBtn && newGroupDrawer) {
+    closeGroupDrawerBtn.addEventListener('click', () => {
+      newGroupDrawer.hidden = true;
+      if (newGroupBtn) newGroupBtn.setAttribute('aria-expanded', 'false');
+    });
+  }
+  if (groupPhotoInput && groupPhotoPreview && groupPhotoPlaceholder) {
+    groupPhotoInput.addEventListener('change', () => {
+      const f = groupPhotoInput.files && groupPhotoInput.files[0];
+      if (!f) {
+        groupPhotoPreview.hidden = true;
+        groupPhotoPreview.src = '';
+        groupPhotoPlaceholder.hidden = false;
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          groupPhotoPreview.src = reader.result;
+          groupPhotoPreview.hidden = false;
+          groupPhotoPlaceholder.hidden = true;
+        }
+      };
+      reader.readAsDataURL(f);
+    });
+  }
+  if (groupMemberSearch) {
+    groupMemberSearch.addEventListener('input', () => {
+      const q = groupMemberSearch.value.trim().toLowerCase();
+      waShell.querySelectorAll('.wa-group-member-row').forEach((row) => {
+        const name = row.dataset.memberName || '';
+        row.hidden = Boolean(q && !name.includes(q));
+      });
+    });
+  }
+  const updateGroupSelectedCount = () => {
+    if (!groupSelectedCountEl) return;
+    const checked = waShell.querySelectorAll('.wa-group-member-cb:checked').length;
+    groupSelectedCountEl.textContent = `Select connected people below (${checked} selected)`;
+  };
+  waShell.querySelectorAll('.wa-group-member-cb').forEach((cb) => {
+    cb.addEventListener('change', updateGroupSelectedCount);
+  });
+  if (groupCreateForm) {
+    groupCreateForm.addEventListener('submit', (e) => {
+      const checked = waShell.querySelectorAll('.wa-group-member-cb:checked').length;
+      if (checked < 1) {
+        e.preventDefault();
+        window.alert('Please select at least one connected person for the group chat.');
+      }
+    });
+  }
+
+  // Group Info Modal
+  const groupInfoBtn = document.getElementById('wa-group-info-btn');
+  const groupInfoModal = document.getElementById('wa-group-info-modal');
+  const groupInfoClose = document.getElementById('wa-group-info-close');
+  if (groupInfoBtn && groupInfoModal) {
+    groupInfoBtn.addEventListener('click', () => { groupInfoModal.hidden = false; });
+    if (groupInfoClose) groupInfoClose.addEventListener('click', () => { groupInfoModal.hidden = true; });
+    groupInfoModal.addEventListener('click', (e) => {
+      if (e.target === groupInfoModal) groupInfoModal.hidden = true;
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !groupInfoModal.hidden) groupInfoModal.hidden = true;
+    });
+  }
+
+  // Real-time sidebar presence & preview polling (online vs offline status)
+  const pollConversations = async () => {
+    try {
+      const r = await fetch('api/messages.php?action=conversations', {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      const j = await r.json();
+      if (!j || !j.success || !j.data || !Array.isArray(j.data.conversations)) return;
+      j.data.conversations.forEach((c) => {
+        const row = waShell.querySelector(`.wa-chat-item[data-conv-id="${c.id}"]`);
+        if (!row) return;
+        const dot = row.querySelector('.wa-presence-dot');
+        if (dot && c.type === 'direct') {
+          dot.classList.toggle('is-online', Boolean(c.peer_is_online));
+          dot.classList.toggle('is-offline', !c.peer_is_online);
+          dot.title = c.peer_is_online ? 'Online' : 'Offline';
+        }
+        const prev = row.querySelector('.wa-chat-preview');
+        if (prev) {
+          const mine = Number(c.last_sender_id) === myUid;
+          let txt = c.last_body || '';
+          if (c.last_has_image && txt) txt = `📷 ${txt}`;
+          else if (c.last_has_image) txt = '📷 Photo';
+          else if (!txt) txt = 'Tap to start chatting';
+          prev.innerHTML = (mine ? '<span class="wa-preview-ticks" aria-hidden="true">✓✓</span> ' : '') + txt.replace(/</g, '&lt;');
+        }
+        const tm = row.querySelector('.wa-chat-time');
+        if (tm && c.time_short) tm.textContent = c.time_short;
+      });
+      if (typeof window.syncUnreadMessagesUI === 'function' && typeof j.data.unread_total === 'number') {
+        window.syncUnreadMessagesUI(j.data.unread_total);
+      }
+    } catch (_) {}
+  };
+  setInterval(pollConversations, 6000);
+
+  // Active Chat features (AJAX send with text/photo, 3.5s polling, real online/offline status)
   if (waFeed) {
     waFeed.scrollTop = waFeed.scrollHeight;
     const convId = Number(waFeed.dataset.conversation) || 0;
+    const peerStatusEl = document.getElementById('wa-peer-status');
+    const headDotEl = document.getElementById('wa-head-presence-dot');
+    const activeConvType = peerStatusEl ? (peerStatusEl.dataset.convType || 'direct') : 'direct';
+    const msgFileInput = document.getElementById('wa-msg-image');
+    const attachBtn = document.getElementById('wa-attach-btn');
+    const imgPreviewBar = document.getElementById('wa-img-preview');
+    const imgPreviewThumb = document.getElementById('wa-img-preview-thumb');
+    const imgPreviewName = document.getElementById('wa-img-preview-name');
+    const imgPreviewRemove = document.getElementById('wa-img-preview-remove');
     let lastMsgId = Math.max(0, ...[...waFeed.querySelectorAll('[data-message-id]')].map((n) => Number(n.dataset.messageId) || 0));
+
+    const clearAttachedImage = () => {
+      if (msgFileInput) msgFileInput.value = '';
+      if (imgPreviewThumb) imgPreviewThumb.src = '';
+      if (imgPreviewBar) imgPreviewBar.hidden = true;
+    };
+
+    const previewAttachedFile = (file) => {
+      if (!file || !imgPreviewBar || !imgPreviewThumb) return;
+      if (imgPreviewName) imgPreviewName.textContent = file.name || 'Selected picture';
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          imgPreviewThumb.src = reader.result;
+          imgPreviewBar.hidden = false;
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+
+    if (attachBtn && msgFileInput) {
+      attachBtn.addEventListener('click', () => msgFileInput.click());
+      msgFileInput.addEventListener('change', () => {
+        const f = msgFileInput.files && msgFileInput.files[0];
+        if (f) previewAttachedFile(f);
+        else clearAttachedImage();
+      });
+    }
+    if (imgPreviewRemove) {
+      imgPreviewRemove.addEventListener('click', clearAttachedImage);
+    }
 
     const appendBubble = (m) => {
       if (waFeed.querySelector(`[data-message-id="${m.id}"]`)) return;
@@ -478,17 +655,42 @@ if (waShell) {
       const sameSenderPrev = prevEl && prevEl.classList.contains('wa-msg') && prevEl.classList.contains(mine ? 'mine' : 'theirs');
 
       const bubble = document.createElement('div');
-      bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}`;
+      bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}${m.attachment_url ? ' has-photo' : ''}`;
       bubble.dataset.messageId = String(m.id);
       bubble.dataset.createdTs = String(Math.floor(Date.now() / 1000));
       bubble.dataset.msgText = String(m.body || '').toLowerCase();
 
+      if (!mine && !sameSenderPrev && (activeConvType === 'group' || activeConvType === 'club_inquiry') && m.name) {
+        const tag = document.createElement('b');
+        tag.className = 'wa-sender-tag';
+        tag.textContent = m.name;
+        bubble.appendChild(tag);
+      }
+
+      if (m.attachment_url) {
+        const link = document.createElement('a');
+        link.href = m.attachment_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'wa-msg-photo-link';
+        const img = document.createElement('img');
+        img.src = m.attachment_url;
+        img.alt = 'Shared picture in chat';
+        img.className = 'wa-msg-img';
+        img.loading = 'lazy';
+        link.appendChild(img);
+        bubble.appendChild(link);
+      }
+
       const content = document.createElement('div');
       content.className = 'wa-msg-content';
 
-      const textSpan = document.createElement('span');
-      textSpan.className = 'wa-msg-text';
-      textSpan.textContent = m.body;
+      if (m.body && m.body.trim() !== '') {
+        const textSpan = document.createElement('span');
+        textSpan.className = 'wa-msg-text';
+        textSpan.textContent = m.body;
+        content.appendChild(textSpan);
+      }
 
       const meta = document.createElement('span');
       meta.className = 'wa-msg-meta';
@@ -504,7 +706,7 @@ if (waShell) {
         meta.appendChild(ticks);
       }
 
-      content.append(textSpan, meta);
+      content.appendChild(meta);
       bubble.appendChild(content);
       waFeed.appendChild(bubble);
       waFeed.scrollTop = waFeed.scrollHeight;
@@ -515,7 +717,10 @@ if (waShell) {
       if (sideRow) {
         const prev = sideRow.querySelector('.wa-chat-preview');
         const tm = sideRow.querySelector('.wa-chat-time');
-        if (prev) prev.innerHTML = (mine ? '<span class="wa-preview-ticks" aria-hidden="true">✓✓</span> ' : '') + (m.body || '').replace(/</g, '&lt;');
+        let previewBody = m.body || '';
+        if (m.attachment_url && previewBody) previewBody = `📷 ${previewBody}`;
+        else if (m.attachment_url) previewBody = '📷 Photo';
+        if (prev) prev.innerHTML = (mine ? '<span class="wa-preview-ticks" aria-hidden="true">✓✓</span> ' : '') + previewBody.replace(/</g, '&lt;');
         if (tm && m.time_short) tm.textContent = m.time_short;
       }
     };
@@ -528,6 +733,24 @@ if (waShell) {
         });
         const j = await r.json();
         if (!j || !j.success || !j.data) return;
+
+        // Live update active peer online/offline state or group active member count
+        if (peerStatusEl) {
+          if (j.data.conv_type === 'direct') {
+            const on = Boolean(j.data.peer_is_online);
+            const roleLbl = peerStatusEl.dataset.peerRole || (j.data.peer_role ? j.data.peer_role.charAt(0).toUpperCase() + j.data.peer_role.slice(1) : '');
+            const prefix = roleLbl ? `${roleLbl} · ` : '';
+            peerStatusEl.innerHTML = `<span class="wa-status-inline ${on ? 'is-online' : 'is-offline'}">${prefix}${on ? 'online' : 'offline'}</span>`;
+            if (headDotEl) {
+              headDotEl.classList.toggle('is-online', on);
+              headDotEl.classList.toggle('is-offline', !on);
+            }
+          } else if (j.data.conv_type === 'group') {
+            const tot = Number(j.data.group_member_count) || 0;
+            const onCnt = Number(j.data.group_online_count) || 0;
+            peerStatusEl.textContent = `${tot} members · ${onCnt} online`;
+          }
+        }
 
         // Upgrade grey double-ticks -> blue double-ticks when peer reads up to timestamp
         const peerReadTs = Number(j.data.peer_last_read_ts) || 0;
@@ -552,32 +775,53 @@ if (waShell) {
     };
     setInterval(pollMessages, 3500);
 
-    // Auto-resize composer textarea & Enter-to-send (Shift+Enter newline)
+    // Auto-resize composer textarea & Enter-to-send (supports text, image, or text + image)
     const sendAjaxMessage = async () => {
-      if (!waMsgInput || !convId) return;
-      const text = waMsgInput.value.trim();
-      if (!text) return;
+      if (!convId) return;
+      const text = waMsgInput ? waMsgInput.value.trim() : '';
+      const hasFile = Boolean(msgFileInput && msgFileInput.files && msgFileInput.files.length > 0);
+      if (!text && !hasFile) return;
       if (waSendBtn) waSendBtn.disabled = true;
       try {
-        const r = await fetch('api/messages.php', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': waCsrf,
-          },
-          body: JSON.stringify({ conversation_id: convId, body: text, csrf: waCsrf }),
-        });
+        let r;
+        if (hasFile) {
+          const fd = new FormData();
+          fd.set('csrf', waCsrf);
+          fd.set('conversation_id', String(convId));
+          fd.set('body', text);
+          fd.set('image', msgFileInput.files[0]);
+          r = await fetch('api/messages.php', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-CSRF-Token': waCsrf },
+            body: fd,
+          });
+        } else {
+          r = await fetch('api/messages.php', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': waCsrf,
+            },
+            body: JSON.stringify({ conversation_id: convId, body: text, csrf: waCsrf }),
+          });
+        }
         const j = await r.json();
         if (j && j.success && j.data && j.data.message) {
-          waMsgInput.value = '';
-          waMsgInput.style.height = 'auto';
+          if (waMsgInput) {
+            waMsgInput.value = '';
+            waMsgInput.style.height = 'auto';
+          }
+          clearAttachedImage();
           appendBubble(j.data.message);
+        } else if (j && j.message) {
+          window.alert(j.message);
         }
       } catch (_) {
       } finally {
         if (waSendBtn) waSendBtn.disabled = false;
-        waMsgInput.focus();
+        if (waMsgInput) waMsgInput.focus();
       }
     };
 

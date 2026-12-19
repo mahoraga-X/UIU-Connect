@@ -869,6 +869,80 @@ function extended_action(string $p): bool {
             }
             flash('Conversation started.');
             go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'create_group') {
+            $title = txt('title', 120);
+            $rawIds = $_POST['member_ids'] ?? [];
+            if (!is_array($rawIds)) {
+                $rawIds = [];
+            }
+            $candidateIds = array_values(array_unique(array_filter(
+                array_map('intval', $rawIds),
+                static fn (int $mid): bool => $mid > 0 && $mid !== (int)$u['id']
+            )));
+            if (!$candidateIds) {
+                throw new RuntimeException('Select at least one connected person to create a group chat.');
+            }
+            $inList = implode(',', array_fill(0, count($candidateIds), '?'));
+            $chkSql = "SELECT u.id
+                FROM users u
+                JOIN connections c
+                  ON c.user_low_id = LEAST(CAST(? AS BIGINT), u.id)
+                 AND c.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
+                 AND c.status = 'accepted'
+                WHERE u.id IN ($inList)
+                  AND u.status = 'active'
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))";
+            $chkQ = db()->prepare($chkSql);
+            $chkQ->execute(array_merge([(int)$u['id'], (int)$u['id']], $candidateIds, [(int)$u['id'], (int)$u['id']]));
+            $validMembers = array_map('intval', $chkQ->fetchAll(PDO::FETCH_COLUMN));
+            if (!$validMembers) {
+                throw new RuntimeException('Group members must be active accepted connections.');
+            }
+            $avatarPath = null;
+            if (!empty($_FILES['group_photo']['name'])) {
+                $avatarPath = store_uploaded_image($_FILES['group_photo'], 'chat', 640);
+            }
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                $s = $pdo->prepare("INSERT INTO conversations(type,title,avatar_path,created_by_user_id,created_at,updated_at) VALUES('group',?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING id");
+                $s->execute([$title, $avatarPath, $u['id']]);
+                $cid = (int)$s->fetchColumn();
+                $pIns = $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP)');
+                $pIns->execute([$cid, $u['id']]);
+                $mIns = $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,NULL) ON CONFLICT DO NOTHING');
+                foreach ($validMembers as $mid) {
+                    $mIns->execute([$cid, $mid]);
+                }
+                $pdo->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')
+                    ->execute([$cid, $u['id'], $u['name'] . ' created the group "' . $title . '"']);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+            flash('Group chat "' . $title . '" created.');
+            go('messages', ['conversation_id' => $cid]);
+        } elseif ($op === 'update_group') {
+            $cid = (int)($_POST['conversation_id'] ?? 0);
+            $chk = db()->prepare("SELECT c.id, c.title, c.avatar_path FROM conversations c JOIN conversation_participants cp ON cp.conversation_id=c.id WHERE c.id=? AND c.type='group' AND cp.user_id=? LIMIT 1");
+            $chk->execute([$cid, $u['id']]);
+            $grp = $chk->fetch();
+            if (!$grp) {
+                throw new RuntimeException('Group conversation not found or access denied.');
+            }
+            $newTitle = txt('title', 120, false);
+            $finalTitle = $newTitle !== '' ? $newTitle : (string)$grp['title'];
+            $finalAvatar = $grp['avatar_path'];
+            if (!empty($_FILES['group_photo']['name'])) {
+                $finalAvatar = store_uploaded_image($_FILES['group_photo'], 'chat', 640);
+            }
+            db()->prepare('UPDATE conversations SET title=?, avatar_path=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+                ->execute([$finalTitle, $finalAvatar, $cid]);
+            flash('Group details updated.');
+            go('messages', ['conversation_id' => $cid]);
         } elseif ($op === 'club_inquiry') {
             $club = (int)($_POST['club_id'] ?? 0);
             $s = db()->prepare("INSERT INTO conversations(type,club_id,created_at) VALUES('club_inquiry',?,CURRENT_TIMESTAMP) RETURNING id");
@@ -892,7 +966,16 @@ function extended_action(string $p): bool {
                     throw new RuntimeException('You do not have access to that conversation.');
                 }
             }
-            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)')->execute([$cid, $u['id'], txt('body', 2000)]);
+            $bodyText = txt('body', 2000, false);
+            $attachmentPath = null;
+            if (!empty($_FILES['image']['name'])) {
+                $attachmentPath = store_uploaded_image($_FILES['image'], 'chat', 1600);
+            }
+            if ($bodyText === '' && $attachmentPath === null) {
+                throw new RuntimeException('Write a message or attach a picture.');
+            }
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)')
+                ->execute([$cid, $u['id'], $bodyText, $attachmentPath]);
             $pdo = db();
             $pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
             $pdo->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP')
