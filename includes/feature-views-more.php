@@ -121,7 +121,7 @@ function feature_view_more(string $p, ?array $u): bool {
           </div>
         </div>
 
-        <?php if ($u['status'] === 'active'): ?>
+        <?php if ($u['status'] === 'active' && in_array($u['role'], ['alumni', 'faculty'], true)): ?>
           <details class="panel create-box">
             <summary>＋ Post a job or internship</summary>
             <form method="post" class="stack" action="<?= url('jobs') ?>">
@@ -151,7 +151,7 @@ function feature_view_more(string $p, ?array $u): bool {
           <div class="panel empty">
             <span>↗</span>
             <h2>No matching openings</h2>
-            <p>Try broadening your search or post a new role for the campus community.</p>
+            <p><?= in_array($u['role'], ['alumni', 'faculty'], true) ? 'Try broadening your search or post a new role for the campus community.' : 'Try broadening your search or check back soon for new openings from alumni and faculty.' ?></p>
           </div>
         <?php else: ?>
           <div class="card-grid">

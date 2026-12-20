@@ -302,6 +302,9 @@ function handle_action(string $p): void {
 
         case 'jobs':
             $u = require_login(true);
+            if (!in_array($u['role'], ['alumni', 'faculty'], true)) {
+                throw new RuntimeException('Only alumni and faculty members can post jobs.');
+            }
             $deadline = txt('deadline', 10, false);
             $mode = txt('work_mode', 30);
             if (!in_array($mode, ['onsite', 'hybrid', 'remote'], true)) {
