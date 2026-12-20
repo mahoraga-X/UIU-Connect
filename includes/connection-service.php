@@ -53,6 +53,28 @@ function conn_send_request(array $actor, int $targetId): int {
     return $connId;
 }
 
+function conn_peer_by_id(int $uid, int $connId): ?array {
+    if ($connId < 1 || $uid < 1) {
+        return null;
+    }
+    $q = db()->prepare(
+        "SELECT u.id, u.name
+         FROM connections c
+         JOIN users u ON u.id = CASE WHEN c.user_low_id = ? THEN c.user_high_id ELSE c.user_low_id END
+         WHERE c.id = ? AND (c.user_low_id = ? OR c.user_high_id = ?)
+         LIMIT 1"
+    );
+    $q->execute([$uid, $connId, $uid, $uid]);
+    $row = $q->fetch();
+    if (!$row) {
+        return null;
+    }
+    return [
+        'id' => (int)$row['id'],
+        'name' => (string)$row['name'],
+    ];
+}
+
 function conn_update_status(array $actor, int $connId, string $op): void {
     $states = [
         'accept' => 'accepted',

@@ -42,13 +42,33 @@ try {
             $newId = conn_send_request($u, $targetId);
             $snap = conn_live_snapshot($uid, $profileId ?: $targetId, $includeNetwork);
             $snap['connection_id'] = $newId;
-            conn_json_out(true, 'Connection request sent.', $snap);
+            $pq = db()->prepare('SELECT id, name FROM users WHERE id = ? LIMIT 1');
+            $pq->execute([$targetId]);
+            if ($pr = $pq->fetch()) {
+                $snap['peer'] = ['id' => (int)$pr['id'], 'name' => (string)$pr['name']];
+            }
+            $msg = !empty($snap['peer']['name']) ? ('Connection request sent to ' . $snap['peer']['name'] . '.') : 'Connection request sent.';
+            conn_json_out(true, $msg, $snap);
         }
 
         if (in_array($op, ['accept', 'reject', 'cancel', 'disconnect'], true)) {
+            $peer = conn_peer_by_id($uid, $connId);
             conn_update_status($u, $connId, $op);
             $snap = conn_live_snapshot($uid, $profileId, $includeNetwork);
-            conn_json_out(true, 'Connection updated.', $snap);
+            if ($peer) {
+                $snap['peer'] = $peer;
+            }
+            if ($op === 'accept') {
+                $snap['accepted_peer'] = $peer;
+                $msg = $peer ? ('You are now connected with ' . $peer['name'] . '.') : 'Connection request accepted.';
+            } elseif ($op === 'reject') {
+                $msg = 'Connection request declined.';
+            } elseif ($op === 'cancel') {
+                $msg = 'Connection request withdrawn.';
+            } else {
+                $msg = 'Disconnected.';
+            }
+            conn_json_out(true, $msg, $snap);
         }
 
         if ($op === 'block') {

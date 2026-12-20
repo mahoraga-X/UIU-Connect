@@ -398,7 +398,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=38">
+  <link rel="stylesheet" href="assets/css/app.css?v=39">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -873,6 +873,10 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </div>
     </div>
   <?php endif; ?>
+  <div id="uiu-popup-toast" class="uiu-popup-toast" role="status" aria-live="polite" hidden>
+    <span class="uiu-popup-ico" aria-hidden="true">✓</span>
+    <span id="uiu-popup-text"></span>
+  </div>
   <footer>
     <span>UIU Connect · Verified campus community, developer portfolios &amp; Harvard CV studio</span>
     <span>All timestamps use UTC</span>
@@ -902,6 +906,6 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </a>
     </nav>
   <?php endif; ?>
-  <script src="assets/js/app.js?v=38" defer></script>
+  <script src="assets/js/app.js?v=39" defer></script>
 </body>
 </html>

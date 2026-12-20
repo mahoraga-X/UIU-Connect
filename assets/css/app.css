@@ -5068,3 +5068,81 @@ table.admin-table {
 }
 .post-more-item.is-warn { color: #f59e0b; }
 .post-more-item.is-danger { color: #ef4444; }
+
+/* Global confirmation popup toast (2-3s) & connected button state */
+.uiu-popup-toast[hidden] { display: none !important; }
+.uiu-popup-toast {
+  position: fixed;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  z-index: 260;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: var(--surface-solid, #181c24);
+  color: var(--ink-strong);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(196, 245, 34, 0.16);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.uiu-popup-toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.uiu-popup-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: var(--accent);
+  color: #101408;
+  font-size: 12px;
+  font-weight: 900;
+}
+html[data-theme="light"] .uiu-popup-toast {
+  background: #ffffff;
+  color: #16192c;
+  box-shadow: 0 14px 34px rgba(18, 22, 42, 0.18), 0 0 0 1px rgba(247, 147, 30, 0.22);
+}
+html[data-theme="light"] .uiu-popup-ico {
+  color: #ffffff;
+}
+@media (max-width: 760px) {
+  .uiu-popup-toast {
+    top: 66px;
+    padding: 10px 15px;
+    font-size: 13px;
+  }
+}
+
+.button.is-connected-btn,
+button.is-connected-btn {
+  background: rgba(74, 222, 128, 0.16);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.42);
+  cursor: default;
+  opacity: 1;
+}
+html[data-theme="light"] .button.is-connected-btn,
+html[data-theme="light"] button.is-connected-btn {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.36);
+}
+.net-incoming-row.is-accepted-session {
+  border-color: rgba(74, 222, 128, 0.34);
+}
+html[data-theme="light"] .net-incoming-row.is-accepted-session {
+  border-color: rgba(22, 163, 74, 0.32);
+}

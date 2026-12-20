@@ -589,7 +589,7 @@ function feature_view(string $p, ?array $u): bool {
                           </div>
                         </div>
                         <?php if ($u['status'] === 'active'): ?>
-                          <form method="post" action="<?= url('network') ?>">
+                          <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($person['name']) ?>">
                             <?= csrf() ?>
                             <input type="hidden" name="op" value="request">
                             <input type="hidden" name="return_to" value="feed">
@@ -637,7 +637,7 @@ function feature_view(string $p, ?array $u): bool {
                         <small><?= e(ucfirst($person['role'])) ?><?= !empty($person['department']) ? ' · ' . e($person['department']) : '' ?></small>
                       </div>
                       <?php if ($u['status'] === 'active'): ?>
-                        <form method="post" action="<?= url('network') ?>">
+                        <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($person['name']) ?>">
                           <?= csrf() ?>
                           <input type="hidden" name="op" value="request">
                           <input type="hidden" name="return_to" value="feed">
@@ -769,7 +769,15 @@ function feature_view(string $p, ?array $u): bool {
           </div>
           <div id="network-incoming-list" class="net-incoming-list">
             <?php foreach ($incomingReqs as $ir): ?>
-              <div class="net-incoming-row" data-incoming-user="<?= (int)$ir['requester_id'] ?>" data-conn-id="<?= (int)$ir['connection_id'] ?>">
+              <div class="net-incoming-row"
+                   data-incoming-user="<?= (int)$ir['requester_id'] ?>"
+                   data-conn-id="<?= (int)$ir['connection_id'] ?>"
+                   data-requester-name="<?= e($ir['requester_name']) ?>"
+                   data-requester-role="<?= e($ir['requester_role']) ?>"
+                   data-initial="<?= e($ir['initial']) ?>"
+                   data-subtitle="<?= e($ir['subtitle']) ?>"
+                   data-department="<?= e($ir['department']) ?>"
+                   data-profile-url="<?= e($ir['profile_url']) ?>">
                 <div class="post-author">
                   <span class="avatar md"><?= e($ir['initial']) ?></span>
                   <div>
@@ -778,13 +786,13 @@ function feature_view(string $p, ?array $u): bool {
                   </div>
                 </div>
                 <div class="net-incoming-actions">
-                  <form method="post" action="<?= url('network') ?>" class="js-live-conn-form">
+                  <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($ir['requester_name']) ?>">
                     <?= csrf() ?>
                     <input type="hidden" name="op" value="accept">
                     <input type="hidden" name="id" value="<?= (int)$ir['connection_id'] ?>">
                     <button class="button small">Accept</button>
                   </form>
-                  <form method="post" action="<?= url('network') ?>" class="js-live-conn-form">
+                  <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($ir['requester_name']) ?>">
                     <?= csrf() ?>
                     <input type="hidden" name="op" value="reject">
                     <input type="hidden" name="id" value="<?= (int)$ir['connection_id'] ?>">
@@ -841,20 +849,20 @@ function feature_view(string $p, ?array $u): bool {
                 <?php if ($u['status'] === 'active'): ?>
                   <span class="net-conn-actions">
                     <?php if (!$r['connection_id'] || in_array($r['connection_status'], ['cancelled', 'rejected'], true)): ?>
-                      <form method="post" action="<?= url('network') ?>" class="js-live-conn-form">
+                      <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($r['name']) ?>">
                         <?= csrf() ?>
                         <input type="hidden" name="op" value="request">
                         <input type="hidden" name="target_id" value="<?= $r['id'] ?>">
                         <button class="button small">Connect</button>
                       </form>
                     <?php elseif ($r['connection_status'] === 'pending' && (int)$r['requester_id'] !== $uid): ?>
-                      <form method="post" action="<?= url('network') ?>" class="js-live-conn-form">
+                      <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($r['name']) ?>">
                         <?= csrf() ?>
                         <input type="hidden" name="op" value="accept">
                         <input type="hidden" name="id" value="<?= $r['connection_id'] ?>">
                         <button class="button small">Accept</button>
                       </form>
-                      <form method="post" action="<?= url('network') ?>" class="js-live-conn-form">
+                      <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($r['name']) ?>">
                         <?= csrf() ?>
                         <input type="hidden" name="op" value="reject">
                         <input type="hidden" name="id" value="<?= $r['connection_id'] ?>">
@@ -979,7 +987,7 @@ function feature_view(string $p, ?array $u): bool {
                 $sub = $r['program'] ?? $r['current_role'] ?? $r['designation'] ?? '';
                 $isSelf = (int)$r['id'] === $viewerId;
                 ?>
-              <article class="panel opportunity">
+              <article class="panel opportunity" data-conn-card="1" data-user-id="<?= (int)$r['id'] ?>" data-user-name="<?= e($r['name']) ?>">
                 <div class="opportunity-head">
                   <div class="post-author">
                     <span class="avatar md"><?= e(mb_strtoupper(mb_substr($r['name'], 0, 1))) ?></span>
@@ -988,13 +996,15 @@ function feature_view(string $p, ?array $u): bool {
                       <p class="org"><?= e(ucfirst($r['role'])) ?><?= $sub ? ' · ' . e($sub) : '' ?></p>
                     </div>
                   </div>
-                  <?php if ($isSelf): ?>
-                    <span class="pill active">You</span>
-                  <?php elseif ($r['viewer_connection_status'] === 'accepted'): ?>
-                    <span class="pill active">Connected</span>
-                  <?php elseif ($r['viewer_connection_status'] === 'pending'): ?>
-                    <span class="pill pending">Pending</span>
-                  <?php endif; ?>
+                  <span class="net-status-slot">
+                    <?php if ($isSelf): ?>
+                      <span class="pill active">You</span>
+                    <?php elseif ($r['viewer_connection_status'] === 'accepted'): ?>
+                      <span class="pill active">Connected</span>
+                    <?php elseif ($r['viewer_connection_status'] === 'pending'): ?>
+                      <span class="pill pending">Pending</span>
+                    <?php endif; ?>
+                  </span>
                 </div>
                 <p class="muted">
                   <?= e($dept) ?>
@@ -1004,28 +1014,30 @@ function feature_view(string $p, ?array $u): bool {
                 <div class="op-actions">
                   <a class="button small outline" href="<?= url('profile', ['id' => $r['id']]) ?>">View portfolio</a>
                   <?php if (!$isSelf && $u['status'] === 'active'): ?>
-                    <?php if ($r['viewer_connection_status'] === 'accepted'): ?>
-                      <form method="post" action="<?= url('messages') ?>">
-                        <?= csrf() ?>
-                        <input type="hidden" name="op" value="start_direct">
-                        <input type="hidden" name="target_id" value="<?= (int)$r['id'] ?>">
-                        <button class="button small soft">Message</button>
-                      </form>
-                    <?php elseif (!$r['viewer_connection_id'] || in_array($r['viewer_connection_status'], ['cancelled', 'rejected'], true)): ?>
-                      <form method="post" action="<?= url('network') ?>">
-                        <?= csrf() ?>
-                        <input type="hidden" name="op" value="request">
-                        <input type="hidden" name="target_id" value="<?= (int)$r['id'] ?>">
-                        <button class="button small">Connect</button>
-                      </form>
-                    <?php elseif ($r['viewer_connection_status'] === 'pending' && (int)$r['viewer_requester_id'] !== $viewerId): ?>
-                      <form method="post" action="<?= url('network') ?>">
-                        <?= csrf() ?>
-                        <input type="hidden" name="op" value="accept">
-                        <input type="hidden" name="id" value="<?= (int)$r['viewer_connection_id'] ?>">
-                        <button class="button small">Accept</button>
-                      </form>
-                    <?php endif; ?>
+                    <span class="net-conn-actions">
+                      <?php if ($r['viewer_connection_status'] === 'accepted'): ?>
+                        <form method="post" action="<?= url('messages') ?>">
+                          <?= csrf() ?>
+                          <input type="hidden" name="op" value="start_direct">
+                          <input type="hidden" name="target_id" value="<?= (int)$r['id'] ?>">
+                          <button class="button small soft">Message</button>
+                        </form>
+                      <?php elseif (!$r['viewer_connection_id'] || in_array($r['viewer_connection_status'], ['cancelled', 'rejected'], true)): ?>
+                        <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($r['name']) ?>">
+                          <?= csrf() ?>
+                          <input type="hidden" name="op" value="request">
+                          <input type="hidden" name="target_id" value="<?= (int)$r['id'] ?>">
+                          <button class="button small">Connect</button>
+                        </form>
+                      <?php elseif ($r['viewer_connection_status'] === 'pending' && (int)$r['viewer_requester_id'] !== $viewerId): ?>
+                        <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($r['name']) ?>">
+                          <?= csrf() ?>
+                          <input type="hidden" name="op" value="accept">
+                          <input type="hidden" name="id" value="<?= (int)$r['viewer_connection_id'] ?>">
+                          <button class="button small">Accept</button>
+                        </form>
+                      <?php endif; ?>
+                    </span>
                   <?php endif; ?>
                 </div>
               </article>
@@ -1232,7 +1244,7 @@ function feature_view(string $p, ?array $u): bool {
                       </div>
                     <?php elseif ((int)$connRow['requester_id'] !== $viewerId): ?>
                       <div class="up-conn-split">
-                        <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-profile-conn="1">
+                        <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-profile-conn="1" data-conn-name="<?= e($owner['name']) ?>">
                           <?= csrf() ?>
                           <input type="hidden" name="op" value="accept">
                           <input type="hidden" name="id" value="<?= $connRow['id'] ?>">

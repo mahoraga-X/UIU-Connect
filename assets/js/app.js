@@ -2173,7 +2173,33 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
 })();
 
 // ---------------------------------------------------------------------------
-// Real-Time Connection Request & Acceptance Sync (Network + Profile)
+// Global 2-3s Confirmation Popup Helper
+// ---------------------------------------------------------------------------
+window.showUiuPopup = (() => {
+  let hideTimer = null;
+  let clearTimer = null;
+  return (message, durationMs = 2700) => {
+    const el = document.getElementById('uiu-popup-toast');
+    const txt = document.getElementById('uiu-popup-text');
+    if (!el || !txt || !message) return;
+    clearTimeout(hideTimer);
+    clearTimeout(clearTimer);
+    txt.textContent = String(message);
+    el.hidden = false;
+    el.classList.remove('is-visible');
+    void el.offsetWidth;
+    el.classList.add('is-visible');
+    hideTimer = setTimeout(() => {
+      el.classList.remove('is-visible');
+      clearTimer = setTimeout(() => {
+        el.hidden = true;
+      }, 240);
+    }, Math.max(2000, Math.min(3000, Number(durationMs) || 2700)));
+  };
+})();
+
+// ---------------------------------------------------------------------------
+// Real-Time Connection Request & Acceptance Sync (Network + Profile + Search + Feed)
 // ---------------------------------------------------------------------------
 (() => {
   const netGrid = document.getElementById('network-card-grid');
@@ -2181,13 +2207,16 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
   const incomingList = document.getElementById('network-incoming-list');
   const incomingCountEl = document.getElementById('net-incoming-count');
   const profileStack = document.getElementById('profile-action-stack');
-  const isProfileLive = profileStack && profileStack.dataset.profileLive === '1';
+  const isProfileLive = Boolean(profileStack && profileStack.dataset.profileLive === '1');
+  const hasLiveConnForms = Boolean(document.querySelector('form.js-live-conn-form'));
 
-  if (!netGrid && !incomingWrap && !isProfileLive) return;
+  if (!netGrid && !incomingWrap && !isProfileLive && !hasLiveConnForms) return;
 
+  const firstCsrfInput = document.querySelector('form.js-live-conn-form input[name="csrf"]');
   const csrfToken = (netGrid && netGrid.dataset.csrf)
     || (incomingWrap && incomingWrap.dataset.csrf)
     || (profileStack && profileStack.dataset.csrf)
+    || (firstCsrfInput ? firstCsrfInput.value : '')
     || '';
 
   const esc = (s) => String(s || '').replace(/[&<>"']/g, (ch) => ({
@@ -2203,42 +2232,100 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
       + `${inputs}<button class="${esc(btnClass)}">${esc(btnText)}</button></form>`;
   };
 
+  // In-page session memory so accepted incoming rows stay visible as "Connected"
+  // until the user switches pages or refreshes.
+  const sessionAcceptedIncoming = new Map();
+  const sessionAcceptedUsers = new Set();
+
+  const readIncomingRowData = (row) => {
+    if (!row) return null;
+    const cid = Number(row.dataset.connId) || 0;
+    const uid = Number(row.dataset.incomingUser) || 0;
+    if (!cid || !uid) return null;
+    const nameLink = row.querySelector('.post-author strong a');
+    const name = row.dataset.requesterName || (nameLink ? nameLink.textContent.trim() : 'Member');
+    return {
+      connection_id: cid,
+      requester_id: uid,
+      requester_name: name,
+      requester_role: row.dataset.requesterRole || 'member',
+      initial: row.dataset.initial || name.charAt(0).toUpperCase() || 'U',
+      subtitle: row.dataset.subtitle || '',
+      department: row.dataset.department || 'UIU',
+      profile_url: row.dataset.profileUrl || (nameLink ? nameLink.getAttribute('href') : `index.php?page=profile&id=${uid}`),
+    };
+  };
+
+  const renderIncomingRowHtml = (ir, acceptedInSession = false) => {
+    const roleTxt = ir.requester_role ? ir.requester_role.charAt(0).toUpperCase() + ir.requester_role.slice(1) : 'Member';
+    const actionsHtml = acceptedInSession
+      ? `<button type="button" class="button small is-connected-btn" disabled>✓ Connected</button>`
+        + `<form method="post" action="?page=messages"><input type="hidden" name="csrf" value="${esc(csrfToken)}"><input type="hidden" name="op" value="start_direct"><input type="hidden" name="target_id" value="${esc(ir.requester_id)}"><button class="button small soft">Message</button></form>`
+      : `${buildForm('?page=network', { op: 'accept', id: ir.connection_id }, 'Accept', 'button small', `data-conn-name="${esc(ir.requester_name)}"`)}`
+        + `${buildForm('?page=network', { op: 'reject', id: ir.connection_id }, 'Decline', 'button small outline', `data-conn-name="${esc(ir.requester_name)}"`)}`;
+
+    return `
+      <div class="net-incoming-row${acceptedInSession ? ' is-accepted-session' : ''}"
+           data-incoming-user="${Number(ir.requester_id)}"
+           data-conn-id="${Number(ir.connection_id)}"
+           data-requester-name="${esc(ir.requester_name)}"
+           data-requester-role="${esc(ir.requester_role)}"
+           data-initial="${esc(ir.initial)}"
+           data-subtitle="${esc(ir.subtitle)}"
+           data-department="${esc(ir.department)}"
+           data-profile-url="${esc(ir.profile_url)}">
+        <div class="post-author">
+          <span class="avatar md">${esc(ir.initial)}</span>
+          <div>
+            <strong><a href="${esc(ir.profile_url)}">${esc(ir.requester_name)}</a></strong>
+            <p class="org">${esc(roleTxt)}${ir.subtitle ? ' · ' + esc(ir.subtitle) : ''} · ${esc(ir.department)}</p>
+          </div>
+        </div>
+        <div class="net-incoming-actions">
+          ${actionsHtml}
+        </div>
+      </div>
+    `;
+  };
+
   const renderIncomingSection = (items) => {
     if (!incomingWrap || !incomingList) return;
     if (incomingCountEl) incomingCountEl.textContent = String(items.length);
-    if (!items.length) {
+
+    const pendingIds = new Set(items.map((it) => Number(it.connection_id)));
+    const keptAccepted = [];
+    sessionAcceptedIncoming.forEach((savedItem, cid) => {
+      if (!pendingIds.has(Number(cid))) {
+        keptAccepted.push(savedItem);
+      }
+    });
+
+    if (!items.length && !keptAccepted.length) {
       incomingWrap.hidden = true;
       incomingList.innerHTML = '';
       return;
     }
     incomingWrap.hidden = false;
-    incomingList.innerHTML = items.map((ir) => `
-      <div class="net-incoming-row" data-incoming-user="${Number(ir.requester_id)}" data-conn-id="${Number(ir.connection_id)}">
-        <div class="post-author">
-          <span class="avatar md">${esc(ir.initial)}</span>
-          <div>
-            <strong><a href="${esc(ir.profile_url)}">${esc(ir.requester_name)}</a></strong>
-            <p class="org">${esc(ir.requester_role ? ir.requester_role.charAt(0).toUpperCase() + ir.requester_role.slice(1) : 'Member')}${ir.subtitle ? ' · ' + esc(ir.subtitle) : ''} · ${esc(ir.department)}</p>
-          </div>
-        </div>
-        <div class="net-incoming-actions">
-          ${buildForm('?page=network', { op: 'accept', id: ir.connection_id }, 'Accept', 'button small')}
-          ${buildForm('?page=network', { op: 'reject', id: ir.connection_id }, 'Decline', 'button small outline')}
-        </div>
-      </div>
-    `).join('');
+    incomingList.innerHTML = [
+      ...items.map((ir) => renderIncomingRowHtml(ir, false)),
+      ...keptAccepted.map((ir) => renderIncomingRowHtml(ir, true)),
+    ].join('');
   };
 
   const renderNetworkCards = (statuses) => {
     if (!netGrid || !statuses) return;
     netGrid.querySelectorAll('[data-net-card="1"]').forEach((card) => {
       const uid = card.dataset.userId || '';
+      const uname = card.dataset.userName || 'Member';
       const info = statuses[uid] || { connection_id: 0, status: 'none' };
       const st = info.status || 'none';
       const cid = Number(info.connection_id) || 0;
-      if (card.dataset.connStatus === st && Number(card.dataset.connId || 0) === cid) {
+      const showSessionConnectedBtn = st === 'accepted' && sessionAcceptedUsers.has(String(uid));
+      const renderedSig = `${st}:${cid}:${showSessionConnectedBtn ? '1' : '0'}`;
+      if (card.dataset.renderedSig === renderedSig) {
         return;
       }
+      card.dataset.renderedSig = renderedSig;
       card.dataset.connStatus = st;
       card.dataset.connId = String(cid);
 
@@ -2252,18 +2339,21 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
       const actionsSlot = card.querySelector('.net-conn-actions');
       if (!actionsSlot) return;
       if (st === 'accepted') {
-        actionsSlot.innerHTML = `<form method="post" action="?page=messages">`
+        const msgForm = `<form method="post" action="?page=messages">`
           + `<input type="hidden" name="csrf" value="${esc(csrfToken)}">`
           + `<input type="hidden" name="op" value="start_direct">`
           + `<input type="hidden" name="target_id" value="${esc(uid)}">`
           + `<button class="button small soft">Message</button></form>`;
+        actionsSlot.innerHTML = showSessionConnectedBtn
+          ? `<button type="button" class="button small is-connected-btn" disabled>✓ Connected</button>${msgForm}`
+          : msgForm;
       } else if (st === 'pending_incoming') {
-        actionsSlot.innerHTML = buildForm('?page=network', { op: 'accept', id: cid }, 'Accept', 'button small')
-          + buildForm('?page=network', { op: 'reject', id: cid }, 'Decline', 'button small outline');
+        actionsSlot.innerHTML = buildForm('?page=network', { op: 'accept', id: cid }, 'Accept', 'button small', `data-conn-name="${esc(uname)}"`)
+          + buildForm('?page=network', { op: 'reject', id: cid }, 'Decline', 'button small outline', `data-conn-name="${esc(uname)}"`);
       } else if (st === 'pending_outgoing') {
-        actionsSlot.innerHTML = buildForm('?page=network', { op: 'cancel', id: cid }, 'Withdraw', 'button small outline');
+        actionsSlot.innerHTML = buildForm('?page=network', { op: 'cancel', id: cid }, 'Withdraw', 'button small outline', `data-conn-name="${esc(uname)}"`);
       } else {
-        actionsSlot.innerHTML = buildForm('?page=network', { op: 'request', target_id: uid }, 'Connect', 'button small');
+        actionsSlot.innerHTML = buildForm('?page=network', { op: 'request', target_id: uid }, 'Connect', 'button small', `data-conn-name="${esc(uname)}"`);
       }
     });
   };
@@ -2325,22 +2415,22 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
       `;
     } else if (st === 'pending_incoming') {
       slot.innerHTML = `<div class="up-conn-split">`
-        + buildForm('?page=network', { op: 'accept', id: cid, return_to: 'profile', profile_id: pid }, 'Accept', 'up-conn-pill-btn is-primary')
-        + buildForm('?page=network', { op: 'reject', id: cid, return_to: 'profile', profile_id: pid }, 'Decline', 'up-conn-pill-btn')
+        + buildForm('?page=network', { op: 'accept', id: cid, return_to: 'profile', profile_id: pid }, 'Accept', 'up-conn-pill-btn is-primary', `data-conn-name="${esc(pName)}"`)
+        + buildForm('?page=network', { op: 'reject', id: cid, return_to: 'profile', profile_id: pid }, 'Decline', 'up-conn-pill-btn', `data-conn-name="${esc(pName)}"`)
         + `</div>`;
     } else if (st === 'pending_outgoing') {
       slot.innerHTML = `<div class="up-conn-split">`
         + `<span class="pill pending">Pending</span>`
-        + buildForm('?page=network', { op: 'cancel', id: cid, return_to: 'profile', profile_id: pid }, 'Withdraw', 'up-conn-pill-btn')
+        + buildForm('?page=network', { op: 'cancel', id: cid, return_to: 'profile', profile_id: pid }, 'Withdraw', 'up-conn-pill-btn', `data-conn-name="${esc(pName)}"`)
         + `</div>`;
     } else {
-      slot.innerHTML = buildForm('?page=network', { op: 'request', target_id: pid, return_to: 'profile', profile_id: pid }, 'Connect', 'up-conn-pill-btn is-primary');
+      slot.innerHTML = buildForm('?page=network', { op: 'request', target_id: pid, return_to: 'profile', profile_id: pid }, 'Connect', 'up-conn-pill-btn is-primary', `data-conn-name="${esc(pName)}"`);
     }
   };
 
   let pollingConn = false;
   const pollConnections = async () => {
-    if (pollingConn) return;
+    if (pollingConn || (!netGrid && !incomingWrap && !isProfileLive)) return;
     pollingConn = true;
     try {
       const qs = new URLSearchParams();
@@ -2367,34 +2457,121 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
     e.preventDefault();
     const btn = form.querySelector('button');
     if (btn) btn.disabled = true;
+
+    const fd = new FormData(form);
+    const op = String(fd.get('op') || '');
+    const formCid = Number(fd.get('id') || 0);
+    const formTargetId = Number(fd.get('target_id') || 0);
+    const formCsrf = String(fd.get('csrf') || csrfToken || '');
+    const fallbackName = form.dataset.connName || '';
+
+    // Capture incoming row details before re-rendering if user is accepting
+    let preAcceptedRow = null;
+    if (op === 'accept' && formCid > 0) {
+      const directRow = form.closest('.net-incoming-row')
+        || (incomingList ? incomingList.querySelector(`.net-incoming-row[data-conn-id="${formCid}"]`) : null);
+      preAcceptedRow = readIncomingRowData(directRow);
+    }
+
     try {
-      const fd = new FormData(form);
       if (isProfileLive) fd.set('profile_id', profileStack.dataset.profileId || '0');
       if (netGrid) fd.set('network', '1');
       const r = await fetch('api/connections.php', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'X-CSRF-Token': csrfToken, Accept: 'application/json' },
+        headers: { 'X-CSRF-Token': formCsrf, Accept: 'application/json' },
         body: fd,
       });
       const j = await r.json();
       if (j && j.success && j.data) {
+        const peerInfo = j.data.accepted_peer || j.data.peer || null;
+        const peerName = (peerInfo && peerInfo.name) || fallbackName || 'this member';
+        const peerUid = (peerInfo && Number(peerInfo.id))
+          || (preAcceptedRow && Number(preAcceptedRow.requester_id))
+          || formTargetId
+          || Number(form.closest('[data-user-id]')?.dataset.userId || 0);
+
+        if (op === 'accept') {
+          if (peerUid > 0) sessionAcceptedUsers.add(String(peerUid));
+          if (formCid > 0) {
+            if (preAcceptedRow) {
+              sessionAcceptedIncoming.set(formCid, preAcceptedRow);
+            } else if (incomingList) {
+              const cardItem = peerUid > 0 ? document.querySelector(`[data-net-card="1"][data-user-id="${peerUid}"]`) : null;
+              if (cardItem) {
+                sessionAcceptedIncoming.set(formCid, {
+                  connection_id: formCid,
+                  requester_id: peerUid,
+                  requester_name: peerName,
+                  requester_role: 'member',
+                  initial: peerName.charAt(0).toUpperCase() || 'U',
+                  subtitle: '',
+                  department: 'UIU',
+                  profile_url: `index.php?page=profile&id=${peerUid}`,
+                });
+              }
+            }
+          }
+          window.showUiuPopup(j.message || `You are now connected with ${peerName}.`, 2700);
+        } else if (op === 'request') {
+          window.showUiuPopup(j.message || `Connection request sent to ${peerName}.`, 2500);
+        } else if (j.message) {
+          window.showUiuPopup(j.message, 2400);
+        }
+
         renderIncomingSection(Array.isArray(j.data.pending_incoming) ? j.data.pending_incoming : []);
         if (netGrid && j.data.network_statuses) renderNetworkCards(j.data.network_statuses);
         if (isProfileLive && j.data.profile) renderProfileSlot(j.data.profile);
+
+        // Update standalone search / feed inline cards consistently in place
+        const standaloneCard = form.closest('[data-conn-card="1"]');
+        if (standaloneCard) {
+          const pillSlot = standaloneCard.querySelector('.net-status-slot');
+          const actionsSlot = standaloneCard.querySelector('.net-conn-actions');
+          if (op === 'accept') {
+            if (pillSlot) pillSlot.innerHTML = '<span class="pill active">Connected</span>';
+            if (actionsSlot) {
+              const msgTarget = peerUid || Number(standaloneCard.dataset.userId || 0);
+              actionsSlot.innerHTML = `<button type="button" class="button small is-connected-btn" disabled>✓ Connected</button>`
+                + (msgTarget > 0
+                  ? `<form method="post" action="?page=messages"><input type="hidden" name="csrf" value="${esc(formCsrf)}"><input type="hidden" name="op" value="start_direct"><input type="hidden" name="target_id" value="${msgTarget}"><button class="button small soft">Message</button></form>`
+                  : '');
+            }
+          } else if (op === 'request') {
+            if (pillSlot) pillSlot.innerHTML = '<span class="pill pending">Pending</span>';
+            if (actionsSlot) actionsSlot.innerHTML = '<span class="pill pending">Pending</span>';
+          }
+        } else if (!netGrid && !incomingWrap && !isProfileLive) {
+          // Feed "People to connect" cards (update all matching target cards across desktop/mobile rails)
+          const matchSel = formTargetId > 0
+            ? `form.js-live-conn-form input[name="target_id"][value="${formTargetId}"]`
+            : null;
+          const formsToUpdate = matchSel
+            ? Array.from(document.querySelectorAll(matchSel)).map((inp) => inp.closest('form.js-live-conn-form')).filter(Boolean)
+            : [form];
+          formsToUpdate.forEach((f) => {
+            if (op === 'accept') {
+              f.outerHTML = '<button type="button" class="button small is-connected-btn" disabled>✓ Connected</button>';
+            } else if (op === 'request') {
+              f.outerHTML = '<span class="pill pending">Pending</span>';
+            }
+          });
+        }
       } else {
         form.submit();
       }
     } catch (_) {
       form.submit();
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && btn.isConnected) btn.disabled = false;
     }
   });
 
-  window.addEventListener('focus', pollConnections);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) pollConnections();
-  });
-  setInterval(pollConnections, 4000);
+  if (netGrid || incomingWrap || isProfileLive) {
+    window.addEventListener('focus', pollConnections);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) pollConnections();
+    });
+    setInterval(pollConnections, 4000);
+  }
 })();
