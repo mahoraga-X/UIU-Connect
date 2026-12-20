@@ -1425,7 +1425,16 @@ function feature_view_more(string $p, ?array $u): bool {
                 $peerLastRead = $prStmt->fetchColumn() ?: null;
                 $peerReadTs = $peerLastRead ? (strtotime((string)$peerLastRead . ' UTC') ?: 0) : 0;
 
-                $m = db()->prepare("SELECT m.*, u.name FROM messages m JOIN users u ON u.id = m.sender_user_id WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND u.status = 'active' ORDER BY m.id ASC LIMIT 250");
+                $m = db()->prepare("SELECT m.*, u.name,
+                        rm.body AS reply_body, rm.attachment_name AS reply_att_name, rm.attachment_mime AS reply_att_mime,
+                        (rm.attachment_path IS NOT NULL AND rm.attachment_path <> '') AS reply_has_att,
+                        rm.deleted_at AS reply_deleted_at, ru.name AS reply_sender_name
+                    FROM messages m
+                    JOIN users u ON u.id = m.sender_user_id
+                    LEFT JOIN messages rm ON rm.id = m.reply_to_message_id
+                    LEFT JOIN users ru ON ru.id = rm.sender_user_id
+                    WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND u.status = 'active'
+                    ORDER BY m.id ASC LIMIT 250");
                 $m->execute([$cid]);
                 $msgs = $m->fetchAll();
 
@@ -1783,13 +1792,33 @@ function feature_view_more(string $p, ?array $u): bool {
                         $isAttImage = $attUrl !== '' && ($attMime === '' || str_starts_with(strtolower($attMime), 'image/'));
                         $attExt = $attName !== '' ? strtoupper(pathinfo($attName, PATHINFO_EXTENSION) ?: 'FILE') : 'FILE';
                         $bodyStr = trim((string)($msg['body'] ?? ''));
+                        $isFwd = filter_var($msg['is_forwarded'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                        $replyQuote = format_reply_quote($msg);
                         ?>
                     <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?> <?= $isAttImage ? 'has-photo' : '' ?>"
                          data-message-id="<?= (int)$msg['id'] ?>"
                          data-created-ts="<?= $msgTs ?>"
+                         data-sender-name="<?= e($isMine ? 'You' : $msg['name']) ?>"
+                         data-is-mine="<?= $isMine ? '1' : '0' ?>"
+                         data-msg-raw="<?= e($bodyStr) ?>"
+                         data-att-url="<?= e($attUrl) ?>"
+                         data-is-image="<?= $isAttImage ? '1' : '0' ?>"
+                         data-att-name="<?= e($attName) ?>"
                          data-msg-text="<?= e(strtolower($bodyStr . ' ' . $attName)) ?>">
+                      <button type="button" class="wa-msg-more-btn" aria-label="Message options" title="More options">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                      </button>
+                      <?php if ($isFwd): ?>
+                        <span class="wa-forwarded-tag">↪ Forwarded</span>
+                      <?php endif; ?>
                       <?php if (!$isMine && !$grouped && in_array($activeType, ['club_inquiry', 'group'], true)): ?>
                         <b class="wa-sender-tag"><?= e($msg['name']) ?></b>
+                      <?php endif; ?>
+                      <?php if ($replyQuote): ?>
+                        <button type="button" class="wa-reply-quote <?= !empty($replyQuote['is_deleted']) ? 'is-deleted' : '' ?>" data-jump-msg-id="<?= (int)$replyQuote['id'] ?>">
+                          <b><?= e($replyQuote['sender_name']) ?></b>
+                          <span><?= e($replyQuote['snippet']) ?></span>
+                        </button>
                       <?php endif; ?>
                       <?php if ($isAttImage): ?>
                         <a href="<?= e($attUrl) ?>" target="_blank" rel="noopener noreferrer" class="wa-msg-photo-link">
@@ -1815,9 +1844,6 @@ function feature_view_more(string $p, ?array $u): bool {
                             <span class="wa-ticks <?= $isRead ? 'is-read' : '' ?>" title="<?= $isRead ? 'Read' : 'Delivered' ?>" aria-label="<?= $isRead ? 'Read' : 'Delivered' ?>">
                               <svg viewBox="0 0 18 11" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 5.5 4.5 9 11 1.5"/><polyline points="6.5 5.5 10 9 16.5 1.5"/></svg>
                             </span>
-                            <button type="button" class="wa-msg-del-btn" data-del-msg-id="<?= (int)$msg['id'] ?>" title="Delete message" aria-label="Delete sent message">
-                              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-                            </button>
                           <?php endif; ?>
                         </span>
                       </div>
@@ -1827,6 +1853,13 @@ function feature_view_more(string $p, ?array $u): bool {
               </div>
 
               <div class="wa-composer-wrap">
+                <div id="wa-reply-preview" class="wa-reply-preview" hidden>
+                  <div class="wa-reply-preview-bar">
+                    <small>Replying to <strong id="wa-reply-preview-name">Member</strong></small>
+                    <span id="wa-reply-preview-text" class="muted"></span>
+                  </div>
+                  <button type="button" id="wa-reply-preview-close" class="wa-icon-btn" aria-label="Cancel reply">✕</button>
+                </div>
                 <div id="wa-img-preview" class="wa-img-preview" hidden>
                   <img id="wa-img-preview-thumb" src="" alt="Selected picture" hidden>
                   <span id="wa-file-preview-badge" class="wa-file-badge" hidden>FILE</span>
@@ -1845,6 +1878,7 @@ function feature_view_more(string $p, ?array $u): bool {
                   <?= csrf() ?>
                   <input type="hidden" name="op" value="send">
                   <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+                  <input type="hidden" name="reply_to_message_id" id="wa-reply-to-input" value="0">
                   <input type="file" id="wa-msg-image" name="attachment" accept="image/jpeg,image/png,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip" hidden>
                   <button type="button" id="wa-emoji-btn" class="wa-icon-btn" title="Insert emoji" aria-label="Insert emoji" aria-expanded="false">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
@@ -1880,6 +1914,70 @@ function feature_view_more(string $p, ?array $u): bool {
               </div>
             <?php endif; ?>
           </section>
+        </div>
+
+        <!-- Floating Context Menu / Mobile Long-Hold Action Sheet for Messages -->
+        <div id="wa-msg-ctx-backdrop" class="wa-ctx-backdrop" hidden></div>
+        <div id="wa-msg-ctx-menu" class="wa-ctx-menu" role="menu" aria-label="Message actions" hidden>
+          <button type="button" role="menuitem" class="wa-ctx-item" data-ctx-action="reply">
+            <span class="wa-ctx-ico" aria-hidden="true">↩️</span>
+            <span>Reply</span>
+          </button>
+          <button type="button" role="menuitem" class="wa-ctx-item" data-ctx-action="copy" id="wa-ctx-copy">
+            <span class="wa-ctx-ico" aria-hidden="true">📋</span>
+            <span>Copy</span>
+          </button>
+          <button type="button" role="menuitem" class="wa-ctx-item" data-ctx-action="forward">
+            <span class="wa-ctx-ico" aria-hidden="true">↪️</span>
+            <span>Forward</span>
+          </button>
+          <a role="menuitem" class="wa-ctx-item" data-ctx-action="save" id="wa-ctx-save" href="#" download hidden>
+            <span class="wa-ctx-ico" aria-hidden="true">💾</span>
+            <span id="wa-ctx-save-label">Save picture</span>
+          </a>
+          <button type="button" role="menuitem" class="wa-ctx-item is-danger" data-ctx-action="delete" id="wa-ctx-delete" hidden>
+            <span class="wa-ctx-ico" aria-hidden="true">🗑️</span>
+            <span>Delete</span>
+          </button>
+        </div>
+        <div id="wa-toast" class="wa-toast" role="status" aria-live="polite" hidden></div>
+
+        <!-- Forward Message Modal -->
+        <div id="wa-forward-modal" class="up-report-modal" role="dialog" aria-modal="true" aria-labelledby="wa-forward-title" hidden>
+          <div class="up-report-card wa-group-modal-card">
+            <div class="up-report-head">
+              <h3 id="wa-forward-title">Forward message</h3>
+              <button type="button" class="up-report-close" id="wa-forward-close" aria-label="Close forward dialog">✕</button>
+            </div>
+            <p class="muted" id="wa-forward-preview" style="margin:4px 0 10px;"></p>
+            <form method="post" action="<?= url('messages') ?>" id="wa-forward-form" class="stack">
+              <?= csrf() ?>
+              <input type="hidden" name="op" value="forward_message">
+              <input type="hidden" name="conversation_id" value="<?= $cid ?>">
+              <input type="hidden" name="message_id" id="wa-forward-msg-id" value="0">
+              <input type="search" id="wa-forward-search" placeholder="Search chats or people..." aria-label="Search forward targets">
+              <div class="wa-add-member-list" style="max-height:250px;">
+                <?php foreach ($convs as $fc):
+                    if (($fc['request_status'] ?? 'accepted') === 'declined') continue;
+                    ?>
+                  <label class="wa-group-member-row wa-fwd-row" data-fwd-name="<?= e(strtolower((string)$fc['peer_name'] . ' ' . ($fc['type'] ?? ''))) ?>">
+                    <input type="checkbox" name="conversation_ids[]" value="<?= (int)$fc['id'] ?>" class="wa-fwd-cb">
+                    <span><?= e($fc['peer_name']) ?> <small class="muted">(<?= ($fc['type'] ?? '') === 'group' ? 'Group' : 'Chat' ?>)</small></span>
+                  </label>
+                <?php endforeach; ?>
+                <?php foreach ($connectedNewContacts as $fCt): ?>
+                  <label class="wa-group-member-row wa-fwd-row" data-fwd-name="<?= e(strtolower($fCt['name'] . ' ' . $fCt['role'])) ?>">
+                    <input type="checkbox" name="user_ids[]" value="<?= (int)$fCt['id'] ?>" class="wa-fwd-cb">
+                    <span><?= e($fCt['name']) ?> <small class="muted">(<?= e(ucfirst($fCt['role'])) ?>)</small></span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+              <div class="up-report-actions">
+                <button type="button" class="button outline small" id="wa-forward-cancel">Cancel</button>
+                <button type="submit" class="button small" id="wa-forward-submit">Send forward</button>
+              </div>
+            </form>
+          </div>
         </div>
         <?php
         if (function_exists('render_post_modals')) {

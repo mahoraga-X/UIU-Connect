@@ -408,10 +408,13 @@ CREATE TABLE IF NOT EXISTS messages (
   attachment_name VARCHAR(255) NULL,
   attachment_mime VARCHAR(120) NULL,
   attachment_size INTEGER NULL,
+  reply_to_message_id BIGINT NULL,
+  is_forwarded BOOLEAN NOT NULL DEFAULT FALSE,
   deleted_at TIMESTAMP NULL,
   created_at TIMESTAMP NOT NULL,
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
-  FOREIGN KEY (sender_user_id) REFERENCES users(id)
+  FOREIGN KEY (sender_user_id) REFERENCES users(id),
+  FOREIGN KEY (reply_to_message_id) REFERENCES messages(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_history ON messages (conversation_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_deleted ON messages (conversation_id, deleted_at, id);

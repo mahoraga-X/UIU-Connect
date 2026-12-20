@@ -757,13 +757,47 @@ if (waShell) {
       bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}${isImgAtt ? ' has-photo' : ''}`;
       bubble.dataset.messageId = String(m.id);
       bubble.dataset.createdTs = String(Math.floor(Date.now() / 1000));
+      bubble.dataset.senderName = mine ? 'You' : (m.name || 'Member');
+      bubble.dataset.isMine = mine ? '1' : '0';
+      bubble.dataset.msgRaw = String(m.body || '');
+      bubble.dataset.attUrl = String(m.attachment_url || '');
+      bubble.dataset.isImage = isImgAtt ? '1' : '0';
+      bubble.dataset.attName = String(m.attachment_name || '');
       bubble.dataset.msgText = String((m.body || '') + ' ' + (m.attachment_name || '')).toLowerCase();
+
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'wa-msg-more-btn';
+      moreBtn.setAttribute('aria-label', 'Message options');
+      moreBtn.title = 'More options';
+      moreBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+      bubble.appendChild(moreBtn);
+
+      if (m.is_forwarded) {
+        const fwdTag = document.createElement('span');
+        fwdTag.className = 'wa-forwarded-tag';
+        fwdTag.textContent = '↪ Forwarded';
+        bubble.appendChild(fwdTag);
+      }
 
       if (!mine && !sameSenderPrev && (activeConvType === 'group' || activeConvType === 'club_inquiry') && m.name) {
         const tag = document.createElement('b');
         tag.className = 'wa-sender-tag';
         tag.textContent = m.name;
         bubble.appendChild(tag);
+      }
+
+      if (m.reply_to && m.reply_to.id) {
+        const rq = document.createElement('button');
+        rq.type = 'button';
+        rq.className = `wa-reply-quote${m.reply_to.is_deleted ? ' is-deleted' : ''}`;
+        rq.dataset.jumpMsgId = String(m.reply_to.id);
+        const qb = document.createElement('b');
+        qb.textContent = m.reply_to.sender_name || 'Member';
+        const qs = document.createElement('span');
+        qs.textContent = m.reply_to.snippet || 'Message';
+        rq.append(qb, qs);
+        bubble.appendChild(rq);
       }
 
       if (m.attachment_url && isImgAtt) {
@@ -824,14 +858,7 @@ if (waShell) {
         ticks.className = `wa-ticks${m.is_read ? ' is-read' : ''}`;
         ticks.title = m.is_read ? 'Read' : 'Delivered';
         ticks.innerHTML = '<svg viewBox="0 0 18 11" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 5.5 4.5 9 11 1.5"/><polyline points="6.5 5.5 10 9 16.5 1.5"/></svg>';
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'wa-msg-del-btn';
-        delBtn.dataset.delMsgId = String(m.id);
-        delBtn.title = 'Delete message';
-        delBtn.setAttribute('aria-label', 'Delete sent message');
-        delBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>';
-        meta.append(ticks, delBtn);
+        meta.appendChild(ticks);
       }
 
       content.appendChild(meta);
@@ -855,33 +882,329 @@ if (waShell) {
       }
     };
 
-    // Delete sent message via AJAX
-    waFeed.addEventListener('click', async (e) => {
-      const delBtn = e.target.closest('.wa-msg-del-btn[data-del-msg-id]');
-      if (!delBtn) return;
-      const msgId = Number(delBtn.dataset.delMsgId) || 0;
-      if (!msgId) return;
-      if (!window.confirm('Delete this sent message for everyone in the chat?')) return;
-      delBtn.disabled = true;
-      try {
-        const r = await fetch('api/messages.php', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': waCsrf },
-          body: JSON.stringify({ op: 'delete_message', message_id: msgId, conversation_id: convId, csrf: waCsrf }),
+    // Toast notification helper
+    const toastEl = document.getElementById('wa-toast');
+    let toastTimer = null;
+    const showWaToast = (msg) => {
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2200);
+    };
+
+    // Reply quote bar
+    const replyPreview = document.getElementById('wa-reply-preview');
+    const replyPreviewName = document.getElementById('wa-reply-preview-name');
+    const replyPreviewText = document.getElementById('wa-reply-preview-text');
+    const replyPreviewClose = document.getElementById('wa-reply-preview-close');
+    const replyToInput = document.getElementById('wa-reply-to-input');
+
+    const clearReplyTarget = () => {
+      if (replyToInput) replyToInput.value = '0';
+      if (replyPreview) replyPreview.hidden = true;
+    };
+    const setReplyTarget = (bubbleEl) => {
+      if (!bubbleEl || !replyToInput || !replyPreview) return;
+      const mid = Number(bubbleEl.dataset.messageId) || 0;
+      const sName = bubbleEl.dataset.senderName || 'Member';
+      const raw = (bubbleEl.dataset.msgRaw || '').trim();
+      const attUrl = bubbleEl.dataset.attUrl || '';
+      const isImg = bubbleEl.dataset.isImage === '1';
+      const attName = bubbleEl.dataset.attName || '';
+      const snip = raw || (attUrl ? (isImg ? '📷 Photo' : `📎 ${attName || 'File'}`) : 'Message');
+      replyToInput.value = String(mid);
+      if (replyPreviewName) replyPreviewName.textContent = sName;
+      if (replyPreviewText) replyPreviewText.textContent = snip.length > 90 ? `${snip.slice(0, 87)}...` : snip;
+      replyPreview.hidden = false;
+      if (waMsgInput) waMsgInput.focus();
+    };
+    if (replyPreviewClose) replyPreviewClose.addEventListener('click', clearReplyTarget);
+
+    // Click reply quote to jump & highlight original message
+    waFeed.addEventListener('click', (e) => {
+      const qBtn = e.target.closest('.wa-reply-quote[data-jump-msg-id]');
+      if (!qBtn) return;
+      const targetId = qBtn.dataset.jumpMsgId || '';
+      const targetEl = waFeed.querySelector(`[data-message-id="${targetId}"]`);
+      if (!targetEl) {
+        showWaToast('Original message is older or unavailable');
+        return;
+      }
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      targetEl.classList.add('is-match');
+      setTimeout(() => targetEl.classList.remove('is-match'), 1400);
+    });
+
+    // Forward Modal
+    const fwdModal = document.getElementById('wa-forward-modal');
+    const fwdClose = document.getElementById('wa-forward-close');
+    const fwdCancel = document.getElementById('wa-forward-cancel');
+    const fwdForm = document.getElementById('wa-forward-form');
+    const fwdMsgIdEl = document.getElementById('wa-forward-msg-id');
+    const fwdPreviewEl = document.getElementById('wa-forward-preview');
+    const fwdSearchEl = document.getElementById('wa-forward-search');
+
+    const closeForwardModal = () => {
+      if (fwdModal) fwdModal.hidden = true;
+    };
+    const openForwardModal = (bubbleEl) => {
+      if (!fwdModal || !bubbleEl) return;
+      const mid = Number(bubbleEl.dataset.messageId) || 0;
+      const raw = (bubbleEl.dataset.msgRaw || '').trim();
+      const attUrl = bubbleEl.dataset.attUrl || '';
+      const isImg = bubbleEl.dataset.isImage === '1';
+      const attName = bubbleEl.dataset.attName || '';
+      if (fwdMsgIdEl) fwdMsgIdEl.value = String(mid);
+      if (fwdPreviewEl) {
+        const desc = raw || (attUrl ? (isImg ? '📷 Photo' : `📎 ${attName || 'File'}`) : 'Message');
+        fwdPreviewEl.textContent = desc.length > 100 ? `${desc.slice(0, 97)}...` : desc;
+      }
+      if (fwdSearchEl) fwdSearchEl.value = '';
+      fwdModal.querySelectorAll('.wa-fwd-row').forEach((r) => { r.hidden = false; });
+      fwdModal.querySelectorAll('.wa-fwd-cb').forEach((cb) => { cb.checked = false; });
+      fwdModal.hidden = false;
+      if (fwdSearchEl) fwdSearchEl.focus();
+    };
+    if (fwdClose) fwdClose.addEventListener('click', closeForwardModal);
+    if (fwdCancel) fwdCancel.addEventListener('click', closeForwardModal);
+    if (fwdModal) fwdModal.addEventListener('click', (e) => { if (e.target === fwdModal) closeForwardModal(); });
+    if (fwdSearchEl) {
+      fwdSearchEl.addEventListener('input', () => {
+        const q = fwdSearchEl.value.trim().toLowerCase();
+        fwdModal.querySelectorAll('.wa-fwd-row').forEach((r) => {
+          r.hidden = Boolean(q && !(r.dataset.fwdName || '').includes(q));
         });
-        const j = await r.json();
-        if (j && j.success) {
-          const el = waFeed.querySelector(`[data-message-id="${msgId}"]`);
-          if (el) el.remove();
-          pollConversations();
-        } else if (j && j.message) {
-          window.alert(j.message);
+      });
+    }
+    if (fwdForm) {
+      fwdForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const convIds = [...fwdForm.querySelectorAll('input[name="conversation_ids[]"]:checked')].map((c) => Number(c.value));
+        const userIds = [...fwdForm.querySelectorAll('input[name="user_ids[]"]:checked')].map((c) => Number(c.value));
+        if (!convIds.length && !userIds.length) {
+          showWaToast('Select at least one chat or member');
+          return;
         }
-      } catch (_) {
-        window.alert('Could not delete message right now.');
-      } finally {
-        delBtn.disabled = false;
+        const subBtn = document.getElementById('wa-forward-submit');
+        if (subBtn) subBtn.disabled = true;
+        try {
+          const r = await fetch('api/messages.php', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': waCsrf },
+            body: JSON.stringify({
+              op: 'forward_message',
+              message_id: Number(fwdMsgIdEl ? fwdMsgIdEl.value : 0),
+              conversation_ids: convIds,
+              user_ids: userIds,
+              csrf: waCsrf,
+            }),
+          });
+          const j = await r.json();
+          if (j && j.success) {
+            closeForwardModal();
+            showWaToast(j.message || 'Message forwarded');
+            pollConversations();
+            if (convIds.includes(convId)) pollMessages();
+          } else {
+            window.alert((j && j.message) || 'Could not forward message.');
+          }
+        } catch (_) {
+          window.alert('Could not forward message right now.');
+        } finally {
+          if (subBtn) subBtn.disabled = false;
+        }
+      });
+    }
+
+    // Message Context Menu (Desktop 3-dot + Right-click, Mobile Long-hold)
+    const ctxMenu = document.getElementById('wa-msg-ctx-menu');
+    const ctxBackdrop = document.getElementById('wa-msg-ctx-backdrop');
+    const ctxCopy = document.getElementById('wa-ctx-copy');
+    const ctxSave = document.getElementById('wa-ctx-save');
+    const ctxSaveLbl = document.getElementById('wa-ctx-save-label');
+    const ctxDel = document.getElementById('wa-ctx-delete');
+    let ctxBubble = null;
+
+    const closeCtxMenu = () => {
+      if (ctxMenu) ctxMenu.hidden = true;
+      if (ctxBackdrop) ctxBackdrop.hidden = true;
+      ctxBubble = null;
+    };
+
+    const openCtxMenu = (bubbleEl, clientX = null, clientY = null) => {
+      if (!ctxMenu || !bubbleEl) return;
+      ctxBubble = bubbleEl;
+      const rawText = (bubbleEl.dataset.msgRaw || '').trim();
+      const attUrl = bubbleEl.dataset.attUrl || '';
+      const isImg = bubbleEl.dataset.isImage === '1';
+      const isMine = bubbleEl.dataset.isMine === '1';
+
+      if (ctxCopy) ctxCopy.hidden = (rawText === '');
+      if (ctxSave) {
+        if (attUrl !== '') {
+          ctxSave.href = `${attUrl}${attUrl.includes('?') ? '&' : '?'}dl=1`;
+          if (ctxSaveLbl) ctxSaveLbl.textContent = isImg ? 'Save picture' : 'Save file';
+          ctxSave.hidden = false;
+        } else {
+          ctxSave.hidden = true;
+        }
+      }
+      if (ctxDel) ctxDel.hidden = !isMine;
+
+      const isMobile = window.matchMedia('(max-width: 760px)').matches;
+      ctxMenu.hidden = false;
+      if (ctxBackdrop) ctxBackdrop.hidden = !isMobile;
+
+      if (isMobile) {
+        ctxMenu.classList.add('is-sheet');
+        ctxMenu.style.left = '';
+        ctxMenu.style.top = '';
+      } else {
+        ctxMenu.classList.remove('is-sheet');
+        const mw = ctxMenu.offsetWidth || 195;
+        const mh = ctxMenu.offsetHeight || 220;
+        const pad = 10;
+        let x = typeof clientX === 'number' ? clientX : 100;
+        let y = typeof clientY === 'number' ? clientY : 100;
+        if (x + mw > window.innerWidth - pad) x = Math.max(pad, window.innerWidth - mw - pad);
+        if (y + mh > window.innerHeight - pad) y = Math.max(pad, window.innerHeight - mh - pad);
+        ctxMenu.style.left = `${x}px`;
+        ctxMenu.style.top = `${y}px`;
+      }
+    };
+
+    if (ctxBackdrop) ctxBackdrop.addEventListener('click', closeCtxMenu);
+
+    // Desktop 3-dot click
+    waFeed.addEventListener('click', (e) => {
+      const moreBtn = e.target.closest('.wa-msg-more-btn');
+      if (!moreBtn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const bubbleEl = moreBtn.closest('.wa-msg');
+      const rect = moreBtn.getBoundingClientRect();
+      openCtxMenu(bubbleEl, rect.left, rect.bottom + 4);
+    });
+
+    // Desktop right-click
+    waFeed.addEventListener('contextmenu', (e) => {
+      const bubbleEl = e.target.closest('.wa-msg');
+      if (!bubbleEl) return;
+      e.preventDefault();
+      openCtxMenu(bubbleEl, e.clientX, e.clientY);
+    });
+
+    // Mobile long-hold (420ms, cancels cleanly on scroll)
+    let lpTimer = null;
+    let lpStartX = 0;
+    let lpStartY = 0;
+    let lpTriggered = false;
+    waFeed.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      const bubbleEl = e.target.closest('.wa-msg');
+      if (!bubbleEl) return;
+      lpTriggered = false;
+      lpStartX = e.touches[0].clientX;
+      lpStartY = e.touches[0].clientY;
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => {
+        lpTriggered = true;
+        openCtxMenu(bubbleEl);
+      }, 420);
+    }, { passive: true });
+    waFeed.addEventListener('touchmove', (e) => {
+      if (!lpTimer || !e.touches[0]) return;
+      if (Math.abs(e.touches[0].clientX - lpStartX) > 10 || Math.abs(e.touches[0].clientY - lpStartY) > 10) {
+        clearTimeout(lpTimer);
+        lpTimer = null;
+      }
+    }, { passive: true });
+    waFeed.addEventListener('touchend', (e) => {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+      if (lpTriggered) {
+        e.preventDefault();
+        lpTriggered = false;
+      }
+    });
+    waFeed.addEventListener('touchcancel', () => {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+    });
+
+    if (ctxMenu) {
+      ctxMenu.addEventListener('click', async (e) => {
+        const item = e.target.closest('[data-ctx-action]');
+        if (!item || !ctxBubble) return;
+        const action = item.dataset.ctxAction;
+        const targetBubble = ctxBubble;
+        const msgId = Number(targetBubble.dataset.messageId) || 0;
+
+        if (action === 'save') {
+          setTimeout(closeCtxMenu, 80);
+          return;
+        }
+        e.preventDefault();
+        closeCtxMenu();
+
+        if (action === 'reply') {
+          setReplyTarget(targetBubble);
+        } else if (action === 'copy') {
+          const textToCopy = targetBubble.dataset.msgRaw || '';
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(textToCopy);
+            } else {
+              const ta = document.createElement('textarea');
+              ta.value = textToCopy;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              ta.remove();
+            }
+            showWaToast('Copied to clipboard');
+          } catch (_) {
+            showWaToast('Could not copy message');
+          }
+        } else if (action === 'forward') {
+          openForwardModal(targetBubble);
+        } else if (action === 'delete' && msgId > 0) {
+          if (!window.confirm('Delete this sent message for everyone in the chat?')) return;
+          try {
+            const r = await fetch('api/messages.php', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': waCsrf },
+              body: JSON.stringify({ op: 'delete_message', message_id: msgId, conversation_id: convId, csrf: waCsrf }),
+            });
+            const j = await r.json();
+            if (j && j.success) {
+              targetBubble.remove();
+              pollConversations();
+              showWaToast('Message deleted');
+            } else if (j && j.message) {
+              window.alert(j.message);
+            }
+          } catch (_) {
+            window.alert('Could not delete message right now.');
+          }
+        }
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (ctxMenu && !ctxMenu.hidden && !ctxMenu.contains(e.target) && !e.target.closest('.wa-msg-more-btn')) {
+        closeCtxMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeCtxMenu();
+        closeForwardModal();
       }
     });
 
@@ -967,6 +1290,7 @@ if (waShell) {
       if (!convId) return;
       const text = waMsgInput ? waMsgInput.value.trim() : '';
       const hasFile = Boolean(msgFileInput && msgFileInput.files && msgFileInput.files.length > 0);
+      const replyId = replyToInput ? (Number(replyToInput.value) || 0) : 0;
       if (!text && !hasFile) return;
       if (waSendBtn) waSendBtn.disabled = true;
       try {
@@ -977,6 +1301,7 @@ if (waShell) {
           fd.set('csrf', waCsrf);
           fd.set('conversation_id', String(convId));
           fd.set('body', text);
+          if (replyId > 0) fd.set('reply_to_message_id', String(replyId));
           fd.set('attachment', uploadFile);
           r = await fetch('api/messages.php', {
             method: 'POST',
@@ -992,7 +1317,7 @@ if (waShell) {
               'Content-Type': 'application/json',
               'X-CSRF-Token': waCsrf,
             },
-            body: JSON.stringify({ conversation_id: convId, body: text, csrf: waCsrf }),
+            body: JSON.stringify({ conversation_id: convId, body: text, reply_to_message_id: replyId, csrf: waCsrf }),
           });
         }
         if (r.status === 413) {
@@ -1012,6 +1337,7 @@ if (waShell) {
             waMsgInput.style.height = 'auto';
           }
           clearAttachedImage();
+          clearReplyTarget();
           appendBubble(j.data.message);
         } else if (j && j.message) {
           window.alert(j.message);

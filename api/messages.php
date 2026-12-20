@@ -74,21 +74,30 @@ try {
             $oldAtt = trim((string)($mRow['attachment_path'] ?? ''));
             db()->prepare("UPDATE messages SET deleted_at=CURRENT_TIMESTAMP, body='', attachment_path=NULL, attachment_name=NULL, attachment_mime=NULL, attachment_size=NULL WHERE id=? AND sender_user_id=?")
                 ->execute([$delMsgId, $uid]);
-            if ($oldAtt !== '' && !str_starts_with($oldAtt, 'data:')) {
-                $f = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'chat' . DIRECTORY_SEPARATOR . basename($oldAtt);
-                if (is_file($f)) {
-                    @unlink($f);
-                }
-            }
+            safe_unlink_chat_file($oldAtt);
             msg_json(true, 'Message deleted.', [
                 'deleted_id' => $delMsgId,
                 'conversation_id' => (int)$mRow['conversation_id'],
             ]);
         }
 
+        if ($postOp === 'forward_message') {
+            $srcMsgId = (int)($_POST['message_id'] ?? ($jsonBody['message_id'] ?? 0));
+            $fConvIds = $_POST['conversation_ids'] ?? ($jsonBody['conversation_ids'] ?? []);
+            $fUserIds = $_POST['user_ids'] ?? ($jsonBody['user_ids'] ?? []);
+            $fwdCount = perform_forward_message(
+                $uid,
+                $srcMsgId,
+                is_array($fConvIds) ? $fConvIds : [],
+                is_array($fUserIds) ? $fUserIds : []
+            );
+            msg_json(true, "Forwarded to $fwdCount " . ($fwdCount === 1 ? 'chat.' : 'chats.'), ['forwarded_count' => $fwdCount]);
+        }
+
         throttle('message:' . $uid, 45, 60);
         $cid = (int)($_POST['conversation_id'] ?? ($jsonBody['conversation_id'] ?? 0));
         $bodyText = trim((string)($_POST['body'] ?? ($jsonBody['body'] ?? '')));
+        $rawReplyId = (int)($_POST['reply_to_message_id'] ?? ($jsonBody['reply_to_message_id'] ?? 0));
         if (mb_strlen($bodyText) > 2000) {
             msg_json(false, 'Message is too long (max 2000 characters).', null, 400);
         }
@@ -122,8 +131,9 @@ try {
             msg_json(false, 'Write a message or attach a file.', null, 400);
         }
 
-        $ins = db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,attachment_name,attachment_mime,attachment_size,created_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP) RETURNING id, created_at');
-        $ins->execute([$cid, $uid, $bodyText, $attachmentPath, $attachmentName, $attachmentMime, $attachmentSize]);
+        $replyToId = resolve_reply_target_id($rawReplyId, $cid);
+        $ins = db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,attachment_name,attachment_mime,attachment_size,reply_to_message_id,created_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) RETURNING id, created_at');
+        $ins->execute([$cid, $uid, $bodyText, $attachmentPath, $attachmentName, $attachmentMime, $attachmentSize, $replyToId]);
         $row = $ins->fetch();
 
         db()->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
@@ -136,6 +146,15 @@ try {
         }
 
         $msgId = (int)$row['id'];
+        $replyQuote = null;
+        if ($replyToId) {
+            $rq = db()->prepare("SELECT rm.id AS reply_to_message_id, rm.body AS reply_body, rm.attachment_name AS reply_att_name, rm.attachment_mime AS reply_att_mime, (rm.attachment_path IS NOT NULL AND rm.attachment_path <> '') AS reply_has_att, rm.deleted_at AS reply_deleted_at, ru.name AS reply_sender_name
+                FROM messages rm JOIN users ru ON ru.id = rm.sender_user_id WHERE rm.id = ? LIMIT 1");
+            $rq->execute([$replyToId]);
+            if ($rqRow = $rq->fetch()) {
+                $replyQuote = format_reply_quote($rqRow);
+            }
+        }
         $isImg = $attachmentMime ? str_starts_with(strtolower($attachmentMime), 'image/') : ($attachmentPath !== null);
         msg_json(true, 'Sent', [
             'message' => [
@@ -148,6 +167,8 @@ try {
                 'attachment_mime' => $attachmentMime,
                 'attachment_size_label' => $attachmentSize ? format_bytes_short((int)$attachmentSize) : null,
                 'is_image' => $isImg,
+                'is_forwarded' => false,
+                'reply_to' => $replyQuote,
                 'created_at' => (string)$row['created_at'],
                 'time_short' => wa_format_time((string)$row['created_at']),
                 'date_label' => wa_format_date_label((string)$row['created_at']),
@@ -284,9 +305,15 @@ try {
         }
     }
 
-    $m = db()->prepare("SELECT m.id, m.body, m.attachment_path, m.attachment_name, m.attachment_mime, m.attachment_size, m.created_at, m.sender_user_id, u.name
+    $m = db()->prepare("SELECT m.id, m.body, m.attachment_path, m.attachment_name, m.attachment_mime, m.attachment_size,
+            m.reply_to_message_id, m.is_forwarded, m.created_at, m.sender_user_id, u.name,
+            rm.body AS reply_body, rm.attachment_name AS reply_att_name, rm.attachment_mime AS reply_att_mime,
+            (rm.attachment_path IS NOT NULL AND rm.attachment_path <> '') AS reply_has_att,
+            rm.deleted_at AS reply_deleted_at, ru.name AS reply_sender_name
         FROM messages m
         JOIN users u ON u.id = m.sender_user_id
+        LEFT JOIN messages rm ON rm.id = m.reply_to_message_id
+        LEFT JOIN users ru ON ru.id = rm.sender_user_id
         WHERE m.conversation_id = ? AND m.id > ? AND m.deleted_at IS NULL AND u.status = 'active'
         ORDER BY m.id ASC LIMIT 100");
     $m->execute([$cid, $after]);
@@ -298,7 +325,18 @@ try {
         $attMime = trim((string)($msg['attachment_mime'] ?? ''));
         $attName = trim((string)($msg['attachment_name'] ?? ''));
         $attSize = (int)($msg['attachment_size'] ?? 0);
-        unset($msg['attachment_path']);
+        $msg['is_forwarded'] = filter_var($msg['is_forwarded'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $msg['reply_to'] = format_reply_quote($msg);
+        unset(
+            $msg['attachment_path'],
+            $msg['reply_to_message_id'],
+            $msg['reply_body'],
+            $msg['reply_att_name'],
+            $msg['reply_att_mime'],
+            $msg['reply_has_att'],
+            $msg['reply_deleted_at'],
+            $msg['reply_sender_name']
+        );
         $msg['attachment_url'] = $att !== '' ? chat_image_src($att, $msg['id']) : null;
         $msg['attachment_name'] = $attName !== '' ? $attName : null;
         $msg['attachment_mime'] = $attMime !== '' ? $attMime : null;

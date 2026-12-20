@@ -16,7 +16,8 @@ function serve_stored_media(string $raw, string $subDir, ?string $mimeOverride =
         header('X-Content-Type-Options: nosniff');
         $isImg = str_starts_with(strtolower($ctype), 'image/');
         if (!$isImg || !empty($_GET['dl'])) {
-            $safeName = preg_replace('/[^\w.\- ()]+/', '_', (string)($name ?: 'attachment')) ?: 'attachment';
+            $fallback = $isImg ? ('uiu-connect-photo.' . (explode('/', strtolower($ctype))[1] ?? 'jpg')) : 'attachment';
+            $safeName = preg_replace('/[^\w.\- ()]+/', '_', (string)($name ?: $fallback)) ?: $fallback;
             header('Content-Disposition: attachment; filename="' . $safeName . '"');
         }
     };

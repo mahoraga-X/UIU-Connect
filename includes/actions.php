@@ -1224,14 +1224,22 @@ function extended_action(string $p): bool {
             $oldAtt = trim((string)($mRow['attachment_path'] ?? ''));
             db()->prepare("UPDATE messages SET deleted_at=CURRENT_TIMESTAMP, body='', attachment_path=NULL, attachment_name=NULL, attachment_mime=NULL, attachment_size=NULL WHERE id=? AND sender_user_id=?")
                 ->execute([$delMsgId, $uid]);
-            if ($oldAtt !== '' && !str_starts_with($oldAtt, 'data:')) {
-                $f = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'chat' . DIRECTORY_SEPARATOR . basename($oldAtt);
-                if (is_file($f)) {
-                    @unlink($f);
-                }
-            }
+            safe_unlink_chat_file($oldAtt);
             flash('Message deleted.');
             go('messages', ['conversation_id' => $delCid > 0 ? $delCid : (int)$mRow['conversation_id']]);
+        } elseif ($op === 'forward_message') {
+            $srcMsgId = (int)($_POST['message_id'] ?? $id);
+            $fConvIds = $_POST['conversation_ids'] ?? [];
+            $fUserIds = $_POST['user_ids'] ?? [];
+            $fwdCount = perform_forward_message(
+                $uid,
+                $srcMsgId,
+                is_array($fConvIds) ? $fConvIds : [],
+                is_array($fUserIds) ? $fUserIds : []
+            );
+            $backCid = (int)($_POST['conversation_id'] ?? 0);
+            flash("Message forwarded to $fwdCount " . ($fwdCount === 1 ? 'chat.' : 'chats.'));
+            go('messages', $backCid > 0 ? ['conversation_id' => $backCid] : []);
         } elseif ($op === 'send') {
             throttle('message:' . $uid, 30, 60);
             $cid = (int)($_POST['conversation_id'] ?? 0);
@@ -1262,8 +1270,9 @@ function extended_action(string $p): bool {
             if ($bodyText === '' && $attachmentPath === null) {
                 throw new RuntimeException('Write a message or attach a file.');
             }
-            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,attachment_name,attachment_mime,attachment_size,created_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
-                ->execute([$cid, $uid, $bodyText, $attachmentPath, $attachmentName, $attachmentMime, $attachmentSize]);
+            $replyToId = resolve_reply_target_id((int)($_POST['reply_to_message_id'] ?? 0), $cid);
+            db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,attachment_path,attachment_name,attachment_mime,attachment_size,reply_to_message_id,created_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)')
+                ->execute([$cid, $uid, $bodyText, $attachmentPath, $attachmentName, $attachmentMime, $attachmentSize, $replyToId]);
             $pdo = db();
             $pdo->prepare('UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$cid]);
             $pdo->prepare("INSERT INTO conversation_participants(conversation_id,user_id,request_status,last_read_at) VALUES(?,?,'accepted',CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP, request_status='accepted'")
