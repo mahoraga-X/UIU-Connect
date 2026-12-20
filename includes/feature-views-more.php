@@ -1795,19 +1795,20 @@ function feature_view_more(string $p, ?array $u): bool {
                         $isFwd = filter_var($msg['is_forwarded'] ?? false, FILTER_VALIDATE_BOOLEAN);
                         $replyQuote = format_reply_quote($msg);
                         ?>
-                    <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?> <?= $isAttImage ? 'has-photo' : '' ?>"
-                         data-message-id="<?= (int)$msg['id'] ?>"
-                         data-created-ts="<?= $msgTs ?>"
-                         data-sender-name="<?= e($isMine ? 'You' : $msg['name']) ?>"
-                         data-is-mine="<?= $isMine ? '1' : '0' ?>"
-                         data-msg-raw="<?= e($bodyStr) ?>"
-                         data-att-url="<?= e($attUrl) ?>"
-                         data-is-image="<?= $isAttImage ? '1' : '0' ?>"
-                         data-att-name="<?= e($attName) ?>"
-                         data-msg-text="<?= e(strtolower($bodyStr . ' ' . $attName)) ?>">
+                    <div class="wa-msg-row <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?>">
                       <button type="button" class="wa-msg-more-btn" aria-label="Message options" title="More options">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                       </button>
+                      <div class="wa-msg <?= $isMine ? 'mine' : 'theirs' ?> <?= $grouped ? 'is-grouped' : 'is-first' ?> <?= $isAttImage ? 'has-photo' : '' ?>"
+                           data-message-id="<?= (int)$msg['id'] ?>"
+                           data-created-ts="<?= $msgTs ?>"
+                           data-sender-name="<?= e($isMine ? 'You' : $msg['name']) ?>"
+                           data-is-mine="<?= $isMine ? '1' : '0' ?>"
+                           data-msg-raw="<?= e($bodyStr) ?>"
+                           data-att-url="<?= e($attUrl) ?>"
+                           data-is-image="<?= $isAttImage ? '1' : '0' ?>"
+                           data-att-name="<?= e($attName) ?>"
+                           data-msg-text="<?= e(strtolower($bodyStr . ' ' . $attName)) ?>">
                       <?php if ($isFwd): ?>
                         <span class="wa-forwarded-tag">↪ Forwarded</span>
                       <?php endif; ?>
@@ -1846,6 +1847,7 @@ function feature_view_more(string $p, ?array $u): bool {
                             </span>
                           <?php endif; ?>
                         </span>
+                      </div>
                       </div>
                     </div>
                   <?php endforeach; ?>

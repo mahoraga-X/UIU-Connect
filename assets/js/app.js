@@ -750,8 +750,11 @@ if (waShell) {
 
       const mine = Number(m.sender_user_id) === myUid;
       const prevEl = waFeed.lastElementChild;
-      const sameSenderPrev = prevEl && prevEl.classList.contains('wa-msg') && prevEl.classList.contains(mine ? 'mine' : 'theirs');
+      const sameSenderPrev = prevEl && prevEl.classList.contains('wa-msg-row') && prevEl.classList.contains(mine ? 'mine' : 'theirs');
       const isImgAtt = Boolean(m.attachment_url && m.is_image !== false);
+
+      const row = document.createElement('div');
+      row.className = `wa-msg-row ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}`;
 
       const bubble = document.createElement('div');
       bubble.className = `wa-msg ${mine ? 'mine' : 'theirs'} ${sameSenderPrev ? 'is-grouped' : 'is-first'}${isImgAtt ? ' has-photo' : ''}`;
@@ -771,7 +774,8 @@ if (waShell) {
       moreBtn.setAttribute('aria-label', 'Message options');
       moreBtn.title = 'More options';
       moreBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-      bubble.appendChild(moreBtn);
+      row.appendChild(moreBtn);
+      row.appendChild(bubble);
 
       if (m.is_forwarded) {
         const fwdTag = document.createElement('span');
@@ -863,7 +867,7 @@ if (waShell) {
 
       content.appendChild(meta);
       bubble.appendChild(content);
-      waFeed.appendChild(bubble);
+      waFeed.appendChild(row);
       waFeed.scrollTop = waFeed.scrollHeight;
       lastMsgId = Math.max(lastMsgId, Number(m.id) || 0);
 
@@ -1030,12 +1034,22 @@ if (waShell) {
     const closeCtxMenu = () => {
       if (ctxMenu) ctxMenu.hidden = true;
       if (ctxBackdrop) ctxBackdrop.hidden = true;
+      if (ctxBubble) {
+        const activeRow = ctxBubble.closest('.wa-msg-row');
+        if (activeRow) activeRow.classList.remove('is-ctx-active');
+      }
       ctxBubble = null;
     };
 
     const openCtxMenu = (bubbleEl, clientX = null, clientY = null) => {
       if (!ctxMenu || !bubbleEl) return;
+      if (ctxBubble && ctxBubble !== bubbleEl) {
+        const prevRow = ctxBubble.closest('.wa-msg-row');
+        if (prevRow) prevRow.classList.remove('is-ctx-active');
+      }
       ctxBubble = bubbleEl;
+      const curRow = bubbleEl.closest('.wa-msg-row');
+      if (curRow) curRow.classList.add('is-ctx-active');
       const rawText = (bubbleEl.dataset.msgRaw || '').trim();
       const attUrl = bubbleEl.dataset.attUrl || '';
       const isImg = bubbleEl.dataset.isImage === '1';
@@ -1083,7 +1097,8 @@ if (waShell) {
       if (!moreBtn) return;
       e.preventDefault();
       e.stopPropagation();
-      const bubbleEl = moreBtn.closest('.wa-msg');
+      const row = moreBtn.closest('.wa-msg-row');
+      const bubbleEl = row ? row.querySelector('.wa-msg') : moreBtn.closest('.wa-msg');
       const rect = moreBtn.getBoundingClientRect();
       openCtxMenu(bubbleEl, rect.left, rect.bottom + 4);
     });
@@ -1183,7 +1198,8 @@ if (waShell) {
             });
             const j = await r.json();
             if (j && j.success) {
-              targetBubble.remove();
+              const delRow = targetBubble.closest('.wa-msg-row') || targetBubble;
+              delRow.remove();
               pollConversations();
               showWaToast('Message deleted');
             } else if (j && j.message) {
@@ -1271,7 +1287,7 @@ if (waShell) {
         if (Array.isArray(j.data.deleted_ids)) {
           j.data.deleted_ids.forEach((delId) => {
             const delEl = waFeed.querySelector(`[data-message-id="${delId}"]`);
-            if (delEl) delEl.remove();
+            if (delEl) (delEl.closest('.wa-msg-row') || delEl).remove();
           });
         }
 
@@ -1414,7 +1430,7 @@ if (waShell) {
         waFeed.querySelectorAll('.wa-msg').forEach((msg) => {
           const t = msg.dataset.msgText || '';
           const hit = !q || t.includes(q);
-          msg.hidden = !hit;
+          (msg.closest('.wa-msg-row') || msg).hidden = !hit;
           msg.classList.toggle('is-match', Boolean(q && hit));
         });
       });
@@ -1424,7 +1440,7 @@ if (waShell) {
           inChatBar.hidden = true;
           inChatBtn.setAttribute('aria-expanded', 'false');
           waFeed.querySelectorAll('.wa-msg').forEach((msg) => {
-            msg.hidden = false;
+            (msg.closest('.wa-msg-row') || msg).hidden = false;
             msg.classList.remove('is-match');
           });
         });

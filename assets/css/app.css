@@ -2783,6 +2783,20 @@ html[data-theme="light"] .wa-main {
   max-width: 420px;
 }
 
+.wa-msg-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  margin-top: 6px;
+}
+.wa-msg-row.is-grouped { margin-top: 2px; }
+.wa-msg-row[hidden] { display: none !important; }
+.wa-msg-row.mine { justify-content: flex-end; }
+.wa-msg-row.theirs { justify-content: flex-start; }
+.wa-msg-row.theirs .wa-msg-more-btn { order: 2; }
+
 .wa-msg {
   max-width: min(74%, 560px);
   padding: 7px 11px 6px;
@@ -2792,9 +2806,8 @@ html[data-theme="light"] .wa-main {
   line-height: 1.42;
   overflow-wrap: anywhere;
   box-shadow: var(--shadow-sm);
-  margin-top: 6px;
 }
-.wa-msg.is-grouped { margin-top: 2px; }
+.wa-msg.is-grouped { margin-top: 0; }
 .wa-msg[hidden] { display: none !important; }
 .wa-msg.is-match { outline: 2px solid var(--accent); }
 
@@ -3250,11 +3263,10 @@ html[data-theme="light"] .wa-file-badge {
   display: none !important;
 }
 
-/* Hover 3-dot button beside bubble (desktop) + Reply / Forward / Context Menu */
+/* Hover 3-dot button beside bubble (desktop) inside full-width .wa-msg-row + Reply / Forward / Context Menu */
 .wa-msg-more-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  position: relative;
+  flex: none;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -3267,21 +3279,22 @@ html[data-theme="light"] .wa-file-badge {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
   box-shadow: var(--shadow-sm);
   z-index: 4;
 }
-.wa-msg.mine .wa-msg-more-btn { left: -38px; }
-.wa-msg.theirs .wa-msg-more-btn { right: -38px; }
-.wa-msg:hover .wa-msg-more-btn,
-.wa-msg:focus-within .wa-msg-more-btn,
+.wa-msg-row:hover .wa-msg-more-btn,
+.wa-msg-row:focus-within .wa-msg-more-btn,
+.wa-msg-row.is-ctx-active .wa-msg-more-btn,
 .wa-msg-more-btn:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
-.wa-msg-more-btn:hover {
+.wa-msg-more-btn:hover,
+.wa-msg-row.is-ctx-active .wa-msg-more-btn {
   color: var(--accent);
   background: var(--surface-2);
+  border-color: var(--accent);
 }
 @media (hover: none), (max-width: 760px) {
   .wa-msg-more-btn { display: none !important; }
