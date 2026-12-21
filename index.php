@@ -399,7 +399,18 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       try {
         var rmIntro = document.documentElement.hasAttribute('data-reduce-motion')
           || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-        if (!rmIntro) {
+        var navEntry = (window.performance && window.performance.getEntriesByType) ? window.performance.getEntriesByType('navigation')[0] : null;
+        var navType = navEntry ? navEntry.type : ((window.performance && window.performance.navigation && window.performance.navigation.type === 1) ? 'reload' : 'navigate');
+        var isReload = navType === 'reload';
+        var skipLogoClick = sessionStorage.getItem('uiu_skip_next_intro') === '1';
+        if (skipLogoClick) sessionStorage.removeItem('uiu_skip_next_intro');
+        var sameOriginRef = false;
+        try {
+          sameOriginRef = Boolean(document.referrer && new URL(document.referrer).origin === window.location.origin);
+        } catch (re) {}
+        var firstSiteOpen = sessionStorage.getItem('uiu_site_entered') !== '1' && !sameOriginRef;
+
+        if (!rmIntro && !skipLogoClick && (isReload || firstSiteOpen)) {
           document.documentElement.classList.add('uiu-intro-active');
           window.__uiuIntroFailsafe = setTimeout(function () {
             document.documentElement.classList.remove('uiu-intro-active', 'uiu-intro-revealing');
@@ -411,6 +422,12 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
         }
       } catch (e) {}
       <?php endif; ?>
+      try { sessionStorage.setItem('uiu_site_entered', '1'); } catch (e) {}
+      document.addEventListener('click', function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest('a.brand.uiu-logo-lock')) {
+          try { sessionStorage.setItem('uiu_skip_next_intro', '1'); } catch (e) {}
+        }
+      }, true);
     })();
   </script>
   <?php if ($page === 'home'): ?>
