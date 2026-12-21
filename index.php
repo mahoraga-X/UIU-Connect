@@ -442,7 +442,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=44">
+  <link rel="stylesheet" href="assets/css/app.css?v=45">
 </head>
 <?php $hasActiveChat = ($page === 'messages' && ((int)($_GET['conversation_id'] ?? $_GET['id'] ?? 0) > 0)); ?>
 <body class="page-<?= e($page) ?><?= $hasActiveChat ? ' has-active-chat' : '' ?>">
@@ -954,6 +954,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <script src="assets/js/app.js?v=44" defer></script>
   <?php if ($page === 'home'): ?>
     <script src="assets/js/hero-intro.js?v=2" defer></script>
+    <script src="assets/js/landing.js?v=1" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" defer></script>
     <script type="module" src="assets/js/hero-particles.js?v=2"></script>
   <?php endif; ?>
