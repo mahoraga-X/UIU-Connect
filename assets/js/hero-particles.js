@@ -17,7 +17,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
     const svgMarkup = [
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="200 185 400 455" width="400" height="455">',
       '  <g transform="translate(0 -12)">',
-      '    <path fill="#1b2230" fill-opacity="0.72" d="M240 215 H560 V370 C560 450 490 505 400 545 C310 505 240 450 240 370 Z"/>',
+      '    <path fill="#050608" fill-opacity="1" d="M240 215 H560 V370 C560 450 490 505 400 545 C310 505 240 450 240 370 Z"/>',
       '    <path fill="none" stroke="#f7931e" stroke-width="13" stroke-linejoin="round" d="M240 215 H560 V370 C560 450 490 505 400 545 C310 505 240 450 240 370 Z"/>',
       '    <path fill="#f7931e" d="M392 342 C372 324 335 318 300 328 V410 C335 400 372 406 392 424 Z"/>',
       '    <path fill="#f6f6f6" d="M408 342 C428 324 465 318 500 328 V410 C465 400 428 406 408 424 Z"/>',
@@ -63,8 +63,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
           const g = data[idx + 1] / 255;
           const b = data[idx + 2] / 255;
           const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          // Thin out dark interior shield fill slightly so crisp borders, book, node & text pop
-          if (lum < 0.14 && ((x + y) % 2 !== 0)) continue;
+          const isDarkBody = lum < 0.14;
 
           const nx = (x - halfW) / h;
           const ny = (halfH - y) / h;
@@ -79,16 +78,16 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
             x: nx,
             y: ny,
             z: (Math.random() - 0.5) * 0.035,
-            r: Math.min(1, r * (0.94 + Math.random() * 0.14)),
-            g: Math.min(1, g * (0.94 + Math.random() * 0.14)),
-            b: Math.min(1, b * (0.94 + Math.random() * 0.14)),
+            r: isDarkBody ? 0.016 : Math.min(1, r * (0.94 + Math.random() * 0.14)),
+            g: isDarkBody ? 0.018 : Math.min(1, g * (0.94 + Math.random() * 0.14)),
+            b: isDarkBody ? 0.024 : Math.min(1, b * (0.94 + Math.random() * 0.14)),
             dx: dirX / len,
             dy: dirY / len,
             dz: dirZ / len,
             speed: 0.65 + Math.random() * 1.25,
             spin: (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * 3.4),
             phase: Math.random() * Math.PI * 2,
-            size: lum > 0.35 ? (0.95 + Math.random() * 0.45) : (0.65 + Math.random() * 0.3),
+            size: lum > 0.35 ? (0.95 + Math.random() * 0.45) : (0.9 + Math.random() * 0.28),
           });
         }
       }
@@ -262,14 +261,13 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
 
             float core = smoothstep(0.46, 0.08, d);
             float halo = smoothstep(0.5, 0.0, d);
-            float alpha = mix(halo * 0.55, 1.0, core) * vAlpha;
+            float isDark = 1.0 - smoothstep(0.06, 0.22, length(vColor));
+            float alpha = mix(halo * 0.55, 1.0, core) * mix(vAlpha, max(vAlpha, 0.96), isDark);
 
             vec3 warmGlow = vec3(1.0, 0.64, 0.22);
-            vec3 boosted = mix(vColor, vColor * 1.22 + warmGlow * 0.18, clamp(vGlow * 0.65, 0.0, 0.85));
-            // Keep light mode silhouette particles crisp without washing out
-            if (uLightMode > 0.5 && length(vColor) < 0.28) {
-              boosted = mix(vColor, vec3(0.09, 0.11, 0.18), 0.7);
-            }
+            vec3 brightBoosted = mix(vColor, vColor * 1.22 + warmGlow * 0.18, clamp(vGlow * 0.65, 0.0, 0.85));
+            vec3 darkRich = uLightMode > 0.5 ? vec3(0.015, 0.018, 0.024) : vec3(0.02, 0.022, 0.03);
+            vec3 boosted = mix(brightBoosted, darkRich, isDark);
             gl_FragColor = vec4(boosted, alpha);
           }
         `,

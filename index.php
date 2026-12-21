@@ -956,7 +956,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     <script src="assets/js/hero-intro.js?v=2" defer></script>
     <script src="assets/js/landing.js?v=1" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" defer></script>
-    <script type="module" src="assets/js/hero-particles.js?v=2"></script>
+    <script type="module" src="assets/js/hero-particles.js?v=3"></script>
   <?php endif; ?>
 </body>
 </html>
