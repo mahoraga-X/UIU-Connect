@@ -24,6 +24,7 @@ if ($page === 'home') { ?>
     <div class="hero-art">
       <div class="orbit orbit-one"></div>
       <div class="orbit orbit-two"></div>
+      <div id="hero-particle-stage" class="hero-particle-stage" aria-hidden="true"></div>
       <div class="art-core uiu-hero-core">
         <svg class="uiu-hero-svg" viewBox="200 185 400 455" role="img" aria-label="UIU Connect: an open book inside a shield, two pages joined at the spine">
           <g transform="translate(0 -12)">
@@ -39,6 +40,7 @@ if ($page === 'home') { ?>
       </div>
       <div class="float-card card-top"><b>✳</b><span>Developer<br>Portfolios</span></div>
       <div class="float-card card-bottom"><b>↗</b><span>Generate<br>Harvard CV</span></div>
+      <span class="hero-particle-hint" aria-hidden="true">Hover or click logo</span>
       <i class="dot dot-a"></i>
       <i class="dot dot-b"></i>
     </div>
