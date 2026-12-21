@@ -584,6 +584,11 @@ if (waShell) {
     });
   }
 
+  // Sync full-screen active chat state & ensure message feed fits cleanly
+  if (waShell) {
+    document.body.classList.toggle('has-active-chat', waShell.classList.contains('has-active-chat'));
+  }
+
   // Real-time sidebar presence & preview polling (online vs offline status)
   const pollConversations = async () => {
     try {
@@ -2209,8 +2214,16 @@ if (notifDropdown && notifBellBtn && notifPanel && notifListEl) {
       if (!menu) return;
       const willOpen = menu.hidden;
       closeAllPostMenus(menu);
+      menu.style.transform = '';
       menu.hidden = !willOpen;
       moreBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen) {
+        const mr = menu.getBoundingClientRect();
+        let shiftX = 0;
+        if (mr.left < 10) shiftX = 10 - mr.left;
+        else if (mr.right > window.innerWidth - 10) shiftX = (window.innerWidth - 10) - mr.right;
+        if (shiftX !== 0) menu.style.transform = `translateX(${shiftX.toFixed(1)}px)`;
+      }
       return;
     }
 

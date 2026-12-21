@@ -1795,8 +1795,9 @@ footer {
 .file-chip { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .file-chip input { font-size: 12.5px; max-width: 200px; }
 
-.post-card { padding: 20px 22px; }
-.post-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.post-card { padding: 20px 22px; position: relative; }
+.post-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.post-card .post-head { padding-right: 42px; }
 .post-author { display: flex; gap: 12px; align-items: center; min-width: 0; }
 .post-author-name { font-size: 15px; font-weight: 700; color: var(--ink-strong); }
 .post-author-name:hover { color: var(--accent); text-decoration: underline; }
@@ -1828,6 +1829,7 @@ footer {
 }
 .action-btn:hover { background: var(--surface-2); color: var(--ink-strong); }
 .action-btn.liked { color: var(--danger); background: var(--danger-bg); }
+.action-btn.saved { color: var(--accent); background: var(--accent-soft); }
 
 .comment-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .comment-item {
@@ -2482,12 +2484,45 @@ footer {
 .progress-track { width: 100%; height: 7px; background: var(--surface-3); border-radius: 999px; overflow: hidden; }
 .progress-fill { height: 100%; background: var(--accent); border-radius: 999px; }
 
+/* Fullscreen Messages Page Fit + Upon Clicking Chat */
+body.page-messages {
+  overflow: hidden;
+  height: 100vh;
+  height: 100dvh;
+}
+body.page-messages .app-shell-wrap {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0 !important;
+}
+body.page-messages footer {
+  display: none !important;
+}
+body.page-messages main.shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(1320px, calc(100% - 24px));
+  padding: 10px 0 12px;
+}
+body.page-messages .wa-shell {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  margin-top: 0;
+}
+
 /* WhatsApp-Style Messaging Shell (using UIU Connect Theme Tokens) */
 .wa-shell {
   margin-top: 18px;
-  height: calc(100vh - 118px);
-  min-height: 540px;
-  max-height: 820px;
+  height: calc(100dvh - 102px);
+  min-height: 480px;
   display: grid;
   grid-template-columns: 356px minmax(0, 1fr);
   background: var(--surface-solid);
@@ -3873,9 +3908,28 @@ html[data-theme="light"] .wa-empty-card {
     z-index: 96;
   }
   .wa-shell {
-    height: calc(100vh - 154px);
-    height: calc(100dvh - 144px);
+    height: 100%;
+    min-height: 0;
   }
+  body.page-messages main.shell {
+    width: calc(100% - 16px);
+    padding: 8px 0 calc(80px + env(safe-area-inset-bottom));
+  }
+  body.page-messages.has-active-chat .mobile-bottom-dock {
+    display: none !important;
+  }
+  body.page-messages.has-active-chat main.shell {
+    width: 100%;
+    padding: 0;
+  }
+  body.page-messages.has-active-chat .wa-shell {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+  .post-card .post-head { padding-right: 38px; }
+  .post-card .post-more-wrap { top: 10px; right: 10px; }
   .top-divider { display: none; }
   .shell { width: calc(100% - 20px); }
   .panel {
@@ -5114,6 +5168,12 @@ table.admin-table {
   display: inline-flex;
   align-items: center;
 }
+.post-card .post-more-wrap {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 20;
+}
 .post-more-btn {
   width: 34px;
   height: 34px;
@@ -5138,8 +5198,9 @@ table.admin-table {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 256px;
-  max-width: min(300px, calc(100vw - 28px));
+  left: auto;
+  min-width: min(252px, calc(100vw - 36px));
+  max-width: calc(100vw - 28px);
   z-index: 60;
   padding: 6px;
   border-radius: 14px;

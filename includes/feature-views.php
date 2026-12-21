@@ -480,6 +480,7 @@ function feature_view(string $p, ?array $u): bool {
             foreach ($rows as $r):
                 $postIdx++;
                 $liked = filter_var($r['liked_by_me'], FILTER_VALIDATE_BOOLEAN);
+                $isSaved = filter_var($r['is_saved'] ?? false, FILTER_VALIDATE_BOOLEAN);
                 $isFavAuthor = (int)$r['user_id'] !== $uid && filter_var($r['is_favorited'] ?? false, FILTER_VALIDATE_BOOLEAN);
                 $postTypeLabel = $typeLabels[$r['post_type']] ?? status_label((string)$r['post_type']);
                 $visMeta = post_visibility_meta((string)($r['visibility'] ?? 'signed_in_users'));
@@ -534,7 +535,13 @@ function feature_view(string $p, ?array $u): bool {
                       <button class="action-btn <?= $liked ? 'liked' : '' ?>"><?= $liked ? '♥ Liked' : '♡ Like' ?></button>
                     </form>
                     <a class="action-btn" href="#comment-box-<?= $r['id'] ?>">💬 Comment</a>
-                    <a class="action-btn" href="<?= url('profile', ['id' => $r['user_id']]) ?>">👤 Portfolio</a>
+                    <form method="post" action="<?= url('feed') ?>">
+                      <?= csrf() ?>
+                      <input type="hidden" name="op" value="toggle_save">
+                      <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                      <input type="hidden" name="return_to" value="feed">
+                      <button class="action-btn <?= $isSaved ? 'saved' : '' ?>"><?= $isSaved ? '🔖 Saved' : '🔖 Save' ?></button>
+                    </form>
                   </div>
                 </div>
 

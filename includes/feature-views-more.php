@@ -831,12 +831,13 @@ function feature_view_more(string $p, ?array $u): bool {
                   <span class="pill <?= $r['status'] === 'active' ? 'active' : 'pending' ?>"><?= e(status_label($r['status'])) ?></span>
                 </div>
                 <div>
-                  <h2><?= e($r['name']) ?></h2>
+                  <h2><a href="<?= url('profile', ['id' => (int)$r['created_by_user_id']]) ?>"><?= e($r['name']) ?></a></h2>
                   <p class="org">Managed by <?= e($r['owner']) ?> · <?= (int)$r['member_count'] ?> members</p>
                 </div>
                 <p><?= content($r['description'] ?? '') ?></p>
 
                 <div class="op-actions">
+                  <a class="button small outline" href="<?= url('profile', ['id' => (int)$r['created_by_user_id']]) ?>">View profile</a>
                   <?php if ($r['status'] === 'pending' && $u['role'] === 'admin'): ?>
                     <form method="post" action="<?= url('clubs') ?>">
                       <?= csrf() ?>
