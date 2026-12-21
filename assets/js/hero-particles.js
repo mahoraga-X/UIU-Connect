@@ -220,18 +220,18 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
             if (uMouseActive > 0.001) {
               vec2 delta = pos.xy - uMouse;
               float dist = length(delta);
-              float radius = uScale * 0.56;
+              float radius = uScale * 0.35;
               if (dist < radius) {
                 float falloff = smoothstep(radius, 0.0, dist);
                 float easeFalloff = falloff * falloff;
                 vec2 safeDir = dist > 0.001 ? (delta / dist) : aRandDir.xy;
-                vec2 mixedDir = normalize(mix(safeDir, aRandDir.xy, 0.48));
+                vec2 mixedDir = normalize(mix(safeDir, aRandDir.xy, 0.45));
                 vec2 tangDir = vec2(-mixedDir.y, mixedDir.x);
 
-                float push = easeFalloff * uMouseActive * (46.0 + length(uMouseVel) * 0.45) * speed;
-                vec2 rotatedPush = rotate2D(mixedDir * push + tangDir * (spin * 7.5 * easeFalloff * uMouseActive), spin * 0.45 * easeFalloff);
-                pos.xy += rotatedPush + uMouseVel * easeFalloff * 0.16;
-                pos.z += easeFalloff * uMouseActive * (34.0 + 26.0 * aRandDir.z) * sign(spin + 0.01);
+                float push = easeFalloff * uMouseActive * (34.0 + length(uMouseVel) * 0.35) * speed;
+                vec2 rotatedPush = rotate2D(mixedDir * push + tangDir * (spin * 6.0 * easeFalloff * uMouseActive), spin * 0.42 * easeFalloff);
+                pos.xy += rotatedPush + uMouseVel * easeFalloff * 0.14;
+                pos.z += easeFalloff * uMouseActive * (28.0 + 22.0 * aRandDir.z) * sign(spin + 0.01);
                 cursorEnergy = easeFalloff * uMouseActive;
               }
             }
@@ -316,13 +316,20 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.m
       syncLayout();
       heroArt.classList.add('is-particle-ready');
 
-      // Entrance animation via GSAP
+      // Entrance animation via GSAP (wait for first-visit intro if currently active)
       const gsap = window.gsap;
-      gsap.to(uniforms.uAssemble, {
-        value: 1,
-        duration: 1.15,
-        ease: 'power3.out',
-      });
+      const runAssemble = () => {
+        gsap.to(uniforms.uAssemble, {
+          value: 1,
+          duration: 1.15,
+          ease: 'power3.out',
+        });
+      };
+      if (document.documentElement.classList.contains('uiu-intro-active')) {
+        window.addEventListener('uiu:intro-done', runAssemble, { once: true });
+      } else {
+        runAssemble();
+      }
 
       const targetMouse = new THREE.Vector2(999, 999);
       const smoothMouse = new THREE.Vector2(999, 999);

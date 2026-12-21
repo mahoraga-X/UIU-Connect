@@ -395,13 +395,37 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       } catch (e) {}
       var tc = document.querySelector('meta[name="theme-color"]');
       if (tc) tc.setAttribute('content', isDark ? '#0D1113' : '#F7F8FC');
+      <?php if ($page === 'home'): ?>
+      try {
+        var rmIntro = document.documentElement.hasAttribute('data-reduce-motion')
+          || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        if (!rmIntro && localStorage.getItem('uiu_connect_intro_seen') !== '1') {
+          document.documentElement.classList.add('uiu-intro-active');
+          setTimeout(function () {
+            document.documentElement.classList.remove('uiu-intro-active', 'uiu-intro-revealing');
+            var ov = document.getElementById('uiu-intro-overlay');
+            if (ov) ov.remove();
+            var b = document.querySelector('.topbar .brand.uiu-logo-lock');
+            if (b) b.style.opacity = '';
+          }, 2600);
+        }
+      } catch (e) {}
+      <?php endif; ?>
     })();
   </script>
+  <?php if ($page === 'home'): ?>
+    <style>
+      html.uiu-intro-active, html.uiu-intro-active body { background: #0D1113 !important; }
+      html.uiu-intro-active:not(.uiu-intro-revealing) .app-shell-wrap,
+      html.uiu-intro-active:not(.uiu-intro-revealing) .ambient-bg,
+      html.uiu-intro-active:not(.uiu-intro-revealing) .mobile-bottom-dock { opacity: 0 !important; }
+    </style>
+  <?php endif; ?>
   <title><?= e(ucfirst($page)) ?> · UIU Connect</title>
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=40">
+  <link rel="stylesheet" href="assets/css/app.css?v=41">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -909,10 +933,11 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </a>
     </nav>
   <?php endif; ?>
-  <script src="assets/js/app.js?v=40" defer></script>
+  <script src="assets/js/app.js?v=41" defer></script>
   <?php if ($page === 'home'): ?>
+    <script src="assets/js/hero-intro.js?v=1" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" defer></script>
-    <script type="module" src="assets/js/hero-particles.js?v=1"></script>
+    <script type="module" src="assets/js/hero-particles.js?v=2"></script>
   <?php endif; ?>
 </body>
 </html>
