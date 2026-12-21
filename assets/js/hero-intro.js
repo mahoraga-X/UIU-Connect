@@ -1,12 +1,23 @@
 (() => {
   const docEl = document.documentElement;
+  let introFinished = false;
+  let typeRafId = 0;
+  let scrambleRafId = 0;
+
+  if (window.__uiuIntroFailsafe) {
+    clearTimeout(window.__uiuIntroFailsafe);
+    window.__uiuIntroFailsafe = 0;
+  }
 
   const finishImmediately = () => {
+    introFinished = true;
+    cancelAnimationFrame(typeRafId);
+    cancelAnimationFrame(scrambleRafId);
     docEl.classList.remove('uiu-intro-active', 'uiu-intro-revealing');
     const ov = document.getElementById('uiu-intro-overlay');
     if (ov) ov.remove();
     const brand = document.querySelector('.topbar .brand.uiu-logo-lock');
-    if (brand) brand.removeAttribute('style');
+    if (brand) brand.style.opacity = '';
     window.dispatchEvent(new CustomEvent('uiu:intro-done'));
   };
 
@@ -75,18 +86,19 @@
 
   // Total 3.0s budget:
   //   0ms    - 820ms  : Typewriter "UIU CONNECT"
-  //   820ms  - 1750ms : Generate shield + book + node badge
-  //   1750ms - 2940ms : FLIP move to navbar left + scramble/decode landing page reveal
+  //   820ms  - 1720ms : Generate shield + book + node badge
+  //   1720ms - 2950ms : FLIP move to navbar left + scramble/decode landing page reveal
   //   2980ms          : Settle into exact navbar brand cleanly
   const TYPE_DURATION = 820;
   const BADGE_START = 820;
-  const MOVE_START = 1750;
-  const MOVE_DURATION = 1150;
+  const MOVE_START = 1720;
+  const MOVE_DURATION = 1200;
   const TOTAL_END = 2980;
 
   // Step 1: Typewriter effect for "UIU CONNECT"
   let lastTyped = -1;
   const typeTick = (now, t0) => {
+    if (introFinished) return;
     const elapsed = now - t0;
     const progress = Math.min(1, elapsed / TYPE_DURATION);
     const count = Math.min(totalChars, Math.floor(progress * totalChars + 0.0001));
@@ -102,7 +114,7 @@
       }
     }
     if (progress < 1) {
-      requestAnimationFrame((n) => typeTick(n, t0));
+      typeRafId = requestAnimationFrame((n) => typeTick(n, t0));
     } else {
       orangeSpan.textContent = fullTop;
       connectSpan.textContent = fullSub;
@@ -140,6 +152,7 @@
     if (!scrambleTargets.length) return;
     const t0 = performance.now();
     const step = (now) => {
+      if (introFinished) return;
       const p = Math.min(1, (now - t0) / MOVE_DURATION);
       const eased = 1 - Math.pow(1 - p, 2.2);
       for (let i = 0; i < scrambleTargets.length; i++) {
@@ -165,10 +178,10 @@
         item.node.nodeValue = out;
       }
       if (p < 1) {
-        requestAnimationFrame(step);
+        scrambleRafId = requestAnimationFrame(step);
       }
     };
-    requestAnimationFrame(step);
+    scrambleRafId = requestAnimationFrame(step);
   };
 
   // Step 3 & 4: Fly badge + text into navbar left & scramble-reveal landing page
@@ -221,5 +234,5 @@
     finishImmediately();
   }, TOTAL_END);
 
-  requestAnimationFrame((now) => typeTick(now, now));
+  typeRafId = requestAnimationFrame((now) => typeTick(now, now));
 })();

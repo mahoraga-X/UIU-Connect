@@ -401,12 +401,12 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
           || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         if (!rmIntro) {
           document.documentElement.classList.add('uiu-intro-active');
-          setTimeout(function () {
+          window.__uiuIntroFailsafe = setTimeout(function () {
             document.documentElement.classList.remove('uiu-intro-active', 'uiu-intro-revealing');
             var ov = document.getElementById('uiu-intro-overlay');
             if (ov) ov.remove();
             var b = document.querySelector('.topbar .brand.uiu-logo-lock');
-            if (b) b.removeAttribute('style');
+            if (b) b.style.opacity = '';
           }, 3600);
         }
       } catch (e) {}
@@ -933,7 +933,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </a>
     </nav>
   <?php endif; ?>
-  <script src="assets/js/app.js?v=42" defer></script>
+  <script src="assets/js/app.js?v=41" defer></script>
   <?php if ($page === 'home'): ?>
     <script src="assets/js/hero-intro.js?v=2" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" defer></script>
