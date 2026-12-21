@@ -1449,28 +1449,150 @@ if (waShell) {
   }
 }
 
-// Page-to-Page Skeleton Shimmer Loader
+// Navbar Tab Pill Glide Animation (Desktop .pill-nav + Mobile .mobile-bottom-dock)
+(() => {
+  const initNavGlide = (navEl, storageKey) => {
+    if (!navEl) return;
+    const links = Array.from(navEl.querySelectorAll('a[href]'));
+    if (!links.length) return;
+
+    const pill = document.createElement('span');
+    pill.className = 'nav-glide-pill lime-glow-active';
+    pill.setAttribute('aria-hidden', 'true');
+    navEl.prepend(pill);
+    navEl.classList.add('has-glide');
+
+    const getMetrics = (el) => {
+      if (!el) return null;
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (w <= 0 || h <= 0) return null;
+      return { x: el.offsetLeft, y: el.offsetTop, w, h };
+    };
+
+    const applyBox = (box, animate = true) => {
+      if (!box) {
+        pill.classList.remove('is-visible');
+        return;
+      }
+      if (!animate) pill.classList.add('no-anim');
+      else pill.classList.remove('no-anim');
+      pill.style.width = `${box.w}px`;
+      pill.style.height = `${box.h}px`;
+      pill.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
+      pill.classList.add('is-visible');
+      if (!animate) {
+        void pill.offsetWidth;
+        pill.classList.remove('no-anim');
+      }
+    };
+
+    const activeIdx = links.findIndex((a) => a.classList.contains('active'));
+    const activeLink = activeIdx >= 0 ? links[activeIdx] : null;
+    const targetBox = getMetrics(activeLink);
+
+    let consumedPrev = null;
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw) {
+        sessionStorage.removeItem(storageKey);
+        consumedPrev = JSON.parse(raw);
+      }
+    } catch (_) {}
+
+    const reduceMotion = document.documentElement.hasAttribute('data-reduce-motion')
+      || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    if (
+      !reduceMotion
+      && targetBox
+      && consumedPrev
+      && typeof consumedPrev.fromIdx === 'number'
+      && consumedPrev.fromIdx >= 0
+      && consumedPrev.fromIdx !== activeIdx
+      && links[consumedPrev.fromIdx]
+    ) {
+      const fromBox = getMetrics(links[consumedPrev.fromIdx]);
+      const elapsed = Math.max(0, Date.now() - (Number(consumedPrev.ts) || 0));
+      const GLIDE_MS = 340;
+      if (fromBox && elapsed < GLIDE_MS) {
+        const t = Math.min(1, elapsed / GLIDE_MS);
+        const startBox = {
+          x: fromBox.x + (targetBox.x - fromBox.x) * t,
+          y: fromBox.y + (targetBox.y - fromBox.y) * t,
+          w: fromBox.w + (targetBox.w - fromBox.w) * t,
+          h: fromBox.h + (targetBox.h - fromBox.h) * t,
+        };
+        applyBox(startBox, false);
+        requestAnimationFrame(() => applyBox(targetBox, true));
+      } else {
+        applyBox(targetBox, false);
+      }
+    } else if (targetBox) {
+      applyBox(targetBox, false);
+    }
+
+    links.forEach((link, idx) => {
+      link.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const curIdx = links.findIndex((a) => a.classList.contains('active'));
+        try {
+          sessionStorage.setItem(storageKey, JSON.stringify({
+            fromIdx: curIdx,
+            toIdx: idx,
+            ts: Date.now(),
+          }));
+        } catch (_) {}
+
+        links.forEach((a) => a.classList.toggle('active', a === link));
+        const destBox = getMetrics(link);
+        if (destBox) applyBox(destBox, !reduceMotion);
+      });
+    });
+
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(() => {
+        const cur = links.find((a) => a.classList.contains('active'));
+        applyBox(getMetrics(cur), false);
+      });
+      ro.observe(navEl);
+    }
+  };
+
+  initNavGlide(document.querySelector('.topbar nav.pill-nav'), 'uiu_glide_topbar');
+  initNavGlide(document.querySelector('nav.mobile-bottom-dock'), 'uiu_glide_dock');
+})();
+
+// Page-to-Page Smooth Navigation & Delayed Skeleton Shimmer Loader (only on delay)
 const pageSkeleton = document.getElementById('page-skeleton');
 if (pageSkeleton) {
-  let skeletonTimer = null;
+  let delayTimer = null;
+  let hideFailTimer = null;
+  const SKELETON_DELAY_MS = 240;
 
-  const showPageSkeleton = () => {
-    document.body.classList.add('is-navigating');
-    pageSkeleton.hidden = false;
-    clearTimeout(skeletonTimer);
-    skeletonTimer = setTimeout(() => {
-      document.body.classList.remove('is-navigating');
-      pageSkeleton.hidden = true;
-    }, 10000);
+  const schedulePageSkeleton = () => {
+    clearTimeout(delayTimer);
+    clearTimeout(hideFailTimer);
+    document.body.classList.add('is-leaving');
+    delayTimer = setTimeout(() => {
+      document.body.classList.add('is-navigating');
+      pageSkeleton.hidden = false;
+      hideFailTimer = setTimeout(() => {
+        document.body.classList.remove('is-leaving', 'is-navigating');
+        pageSkeleton.hidden = true;
+      }, 10000);
+    }, SKELETON_DELAY_MS);
   };
 
   const hidePageSkeleton = () => {
-    clearTimeout(skeletonTimer);
-    document.body.classList.remove('is-navigating');
+    clearTimeout(delayTimer);
+    clearTimeout(hideFailTimer);
+    document.body.classList.remove('is-leaving', 'is-navigating');
     pageSkeleton.hidden = true;
   };
 
   window.addEventListener('pageshow', hidePageSkeleton);
+  window.addEventListener('pagehide', hidePageSkeleton);
 
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
@@ -1488,7 +1610,7 @@ if (pageSkeleton) {
       if (dest.origin !== window.location.origin) return;
       if (dest.searchParams.get('format') === 'pdf' || dest.pathname.includes('cv-download')) return;
       if (dest.pathname === window.location.pathname && dest.search === window.location.search && dest.hash) return;
-      showPageSkeleton();
+      schedulePageSkeleton();
     } catch (_) {}
   });
 
@@ -1506,7 +1628,7 @@ if (pageSkeleton) {
     if (form.target && form.target !== '_self') return;
     const action = form.getAttribute('action') || '';
     if (action.includes('format=pdf')) return;
-    showPageSkeleton();
+    schedulePageSkeleton();
   });
 }
 

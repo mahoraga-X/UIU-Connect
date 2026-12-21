@@ -466,6 +466,7 @@ textarea:focus-visible, select:focus-visible, summary:focus-visible {
 
 .mobile-nav-search { display: none; }
 .topbar nav.pill-nav {
+  position: relative;
   display: flex;
   gap: 4px;
   align-items: center;
@@ -479,8 +480,31 @@ textarea:focus-visible, select:focus-visible, summary:focus-visible {
 }
 .topbar nav.pill-nav::-webkit-scrollbar { display: none; }
 
+.nav-glide-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+              width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+              height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.18s ease;
+  will-change: transform, width;
+}
+.nav-glide-pill.is-visible { opacity: 1; }
+.nav-glide-pill.no-anim { transition: none !important; }
+html[data-theme="light"] .nav-glide-pill {
+  background: #F7931E;
+}
+
 .mobile-nav-search { display: none; }
 .topbar nav.pill-nav a {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -490,7 +514,7 @@ textarea:focus-visible, select:focus-visible, summary:focus-visible {
   white-space: nowrap;
   padding: 7px 13px;
   border-radius: 999px;
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+  transition: background 0.15s, color 0.22s ease, box-shadow 0.15s;
 }
 .topbar nav.pill-nav a svg { width: 16px; height: 16px; flex: none; }
 .topbar nav.pill-nav a:hover { background: var(--surface-3); color: var(--ink-strong); }
@@ -498,6 +522,12 @@ textarea:focus-visible, select:focus-visible, summary:focus-visible {
   color: var(--accent-ink);
   background: var(--accent);
   font-weight: 700;
+}
+.topbar nav.pill-nav.has-glide a.active,
+.topbar nav.pill-nav.has-glide a.active:hover {
+  background: transparent !important;
+  animation: none !important;
+  box-shadow: none !important;
 }
 
 .account {
@@ -3799,6 +3829,8 @@ html[data-theme="light"] .wa-empty-card {
     overflow: hidden;
   }
   .mobile-bottom-dock a {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -3813,13 +3845,19 @@ html[data-theme="light"] .wa-empty-card {
     min-height: 44px;
     text-align: center;
     white-space: nowrap;
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.15s, color 0.22s ease;
   }
   .mobile-bottom-dock a svg { width: 18px; height: 18px; flex: none; }
   .mobile-bottom-dock a.active {
     background: var(--accent);
     color: var(--accent-ink);
     font-weight: 700;
+  }
+  .mobile-bottom-dock.has-glide a.active,
+  html[data-theme="light"] .mobile-bottom-dock.has-glide a.active {
+    background: transparent !important;
+    animation: none !important;
+    box-shadow: none !important;
   }
   .user-menu-panel,
   .notif-panel {
@@ -4222,10 +4260,22 @@ html[data-theme="light"] .theme-menu {
   box-shadow: 0 14px 36px rgba(22, 25, 44, 0.14), 0 0 18px rgba(247, 147, 30, 0.16);
 }
 
-/* Page-to-Page Skeleton Shimmer Loader */
+/* Page-to-Page Smooth Transition & Delayed Skeleton Shimmer Loader */
 @keyframes skeletonShimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+@keyframes pageFadeEnter {
+  from { opacity: 0.76; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+html:not(.uiu-intro-active) main.shell {
+  animation: pageFadeEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+body.is-leaving main.shell {
+  opacity: 0.74;
+  transform: translateY(2px);
 }
 body.is-navigating main.shell {
   display: none !important;
