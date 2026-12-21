@@ -399,15 +399,15 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       try {
         var rmIntro = document.documentElement.hasAttribute('data-reduce-motion')
           || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-        if (!rmIntro && localStorage.getItem('uiu_connect_intro_seen') !== '1') {
+        if (!rmIntro) {
           document.documentElement.classList.add('uiu-intro-active');
           setTimeout(function () {
             document.documentElement.classList.remove('uiu-intro-active', 'uiu-intro-revealing');
             var ov = document.getElementById('uiu-intro-overlay');
             if (ov) ov.remove();
             var b = document.querySelector('.topbar .brand.uiu-logo-lock');
-            if (b) b.style.opacity = '';
-          }, 2600);
+            if (b) b.removeAttribute('style');
+          }, 3600);
         }
       } catch (e) {}
       <?php endif; ?>
@@ -425,7 +425,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=41">
+  <link rel="stylesheet" href="assets/css/app.css?v=42">
 </head>
 <body>
   <div aria-hidden="true" class="ambient-bg bg-theme-dark">
@@ -933,9 +933,9 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
       </a>
     </nav>
   <?php endif; ?>
-  <script src="assets/js/app.js?v=41" defer></script>
+  <script src="assets/js/app.js?v=42" defer></script>
   <?php if ($page === 'home'): ?>
-    <script src="assets/js/hero-intro.js?v=1" defer></script>
+    <script src="assets/js/hero-intro.js?v=2" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" defer></script>
     <script type="module" src="assets/js/hero-particles.js?v=2"></script>
   <?php endif; ?>

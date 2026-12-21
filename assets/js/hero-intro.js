@@ -1,5 +1,4 @@
 (() => {
-  const STORAGE_KEY = 'uiu_connect_intro_seen';
   const docEl = document.documentElement;
 
   const finishImmediately = () => {
@@ -7,7 +6,7 @@
     const ov = document.getElementById('uiu-intro-overlay');
     if (ov) ov.remove();
     const brand = document.querySelector('.topbar .brand.uiu-logo-lock');
-    if (brand) brand.style.opacity = '';
+    if (brand) brand.removeAttribute('style');
     window.dispatchEvent(new CustomEvent('uiu:intro-done'));
   };
 
@@ -18,11 +17,10 @@
   try {
     const rm = docEl.hasAttribute('data-reduce-motion')
       || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (rm || localStorage.getItem(STORAGE_KEY) === '1') {
+    if (rm) {
       finishImmediately();
       return;
     }
-    localStorage.setItem(STORAGE_KEY, '1');
   } catch (_) {
     finishImmediately();
     return;
@@ -75,16 +73,16 @@
   stageLogo.style.transform = `translate3d(0px, 0px, 0) scale(${startScale})`;
   stageLogo.style.transformOrigin = 'center center';
 
-  // Total 2.0s budget:
-  //   0ms   - 540ms  : Typewriter "UIU CONNECT"
-  //   540ms - 1140ms : Generate shield + book + node badge
-  //   1140ms - 1960ms: FLIP move to navbar left + scramble/decode landing page reveal
-  //   1980ms         : Settle into exact navbar brand cleanly
-  const TYPE_DURATION = 540;
-  const BADGE_START = 540;
-  const MOVE_START = 1140;
-  const MOVE_DURATION = 780;
-  const TOTAL_END = 1980;
+  // Total 3.0s budget:
+  //   0ms    - 820ms  : Typewriter "UIU CONNECT"
+  //   820ms  - 1750ms : Generate shield + book + node badge
+  //   1750ms - 2940ms : FLIP move to navbar left + scramble/decode landing page reveal
+  //   2980ms          : Settle into exact navbar brand cleanly
+  const TYPE_DURATION = 820;
+  const BADGE_START = 820;
+  const MOVE_START = 1750;
+  const MOVE_DURATION = 1150;
+  const TOTAL_END = 2980;
 
   // Step 1: Typewriter effect for "UIU CONNECT"
   let lastTyped = -1;

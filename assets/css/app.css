@@ -5206,7 +5206,7 @@ html[data-theme="light"] .net-incoming-row.is-accepted-session {
   border-color: rgba(22, 163, 74, 0.32);
 }
 
-/* First-visit 2s intro overlay (uses exact navbar logo clone without modifying logo) */
+/* 3s landing intro overlay (uses exact navbar logo clone without modifying logo) */
 html.uiu-intro-active:not(.uiu-intro-revealing) .app-shell-wrap,
 html.uiu-intro-active:not(.uiu-intro-revealing) .ambient-bg,
 html.uiu-intro-active:not(.uiu-intro-revealing) .mobile-bottom-dock {
@@ -5215,7 +5215,7 @@ html.uiu-intro-active:not(.uiu-intro-revealing) .mobile-bottom-dock {
 html.uiu-intro-active .app-shell-wrap,
 html.uiu-intro-active .ambient-bg,
 html.uiu-intro-active .mobile-bottom-dock {
-  transition: opacity 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 1.05s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #uiu-intro-overlay {
   position: fixed;
@@ -5224,7 +5224,7 @@ html.uiu-intro-active .mobile-bottom-dock {
   display: grid;
   place-items: center;
   background: #0D1113;
-  transition: background-color 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 1.05s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: all;
 }
 #uiu-intro-overlay.is-revealing {
@@ -5237,7 +5237,7 @@ html.uiu-intro-active .mobile-bottom-dock {
 }
 #uiu-intro-overlay .uiu-emblem-box {
   display: inline-flex !important;
-  transition: opacity 0.16s ease;
+  transition: opacity 0.2s ease;
 }
 #uiu-intro-overlay.is-badge-hidden .uiu-emblem-box {
   opacity: 0;
@@ -5252,23 +5252,23 @@ html.uiu-intro-active .mobile-bottom-dock {
   opacity: 0 !important;
 }
 #uiu-intro-overlay.is-badge-generating .uiu-shield-fill {
-  animation: uiuIntroFillFade 0.42s ease-out 0.12s both !important;
+  animation: uiuIntroFillFade 0.56s ease-out 0.16s both !important;
 }
 #uiu-intro-overlay.is-badge-generating .uiu-shield {
-  animation: uiuShieldDraw 0.48s ease-out both !important;
+  animation: uiuShieldDraw 0.72s ease-out both !important;
 }
 #uiu-intro-overlay.is-badge-generating .uiu-glint {
   animation: none !important;
   opacity: 0 !important;
 }
 #uiu-intro-overlay.is-badge-generating .uiu-pl {
-  animation: uiuPageLeft 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) 0.14s both !important;
+  animation: uiuPageLeft 0.56s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both !important;
 }
 #uiu-intro-overlay.is-badge-generating .uiu-pr {
-  animation: uiuPageRight 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) 0.14s both !important;
+  animation: uiuPageRight 0.56s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both !important;
 }
 #uiu-intro-overlay.is-badge-generating .uiu-node {
-  animation: uiuNodePop 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) 0.32s both !important;
+  animation: uiuNodePop 0.42s cubic-bezier(0.3, 1.6, 0.5, 1) 0.48s both !important;
 }
 @keyframes uiuIntroFillFade {
   from { opacity: 0; }
