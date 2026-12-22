@@ -43,11 +43,14 @@ function load_portfolio_data(int $userId, int $viewerId = 0): ?array {
                     OR p.visibility = 'signed_in_users'
                     OR (
                       p.visibility = 'connections_only'
-                      AND EXISTS(
-                        SELECT 1 FROM connections cx
-                        WHERE cx.user_low_id = LEAST(CAST(? AS BIGINT), u.id)
-                          AND cx.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
-                          AND cx.status = 'accepted'
+                      AND (
+                        (SELECT vu.role FROM users vu WHERE vu.id = CAST(? AS BIGINT) LIMIT 1) = 'admin'
+                        OR EXISTS(
+                          SELECT 1 FROM connections cx
+                          WHERE cx.user_low_id = LEAST(CAST(? AS BIGINT), u.id)
+                            AND cx.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
+                            AND cx.status = 'accepted'
+                        )
                       )
                     )
                   )
@@ -80,7 +83,7 @@ function load_portfolio_data(int $userId, int $viewerId = 0): ?array {
          WHERE u.id = ?
          LIMIT 1"
     );
-    $stmt->execute([$effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $userId]);
+    $stmt->execute([$effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $effViewer, $userId]);
     $row = $stmt->fetch();
     if (!$row) {
         return null;

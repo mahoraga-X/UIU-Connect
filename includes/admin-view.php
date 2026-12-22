@@ -172,10 +172,7 @@ function render_admin_workspace(array $u): void {
         </section>
       </div>
 
-      <div class="two-col">
-        <section class="panel">
-          <div class="form-end" style="margin-bottom:10px;">
-            <h2 style="margin:0;">Pending queue</h2>
+      <div class="two-col" id="pending-queue">
             <a class="text-link" href="<?= url('admin', ['tab' => 'users', 'ustatus' => 'pending_verification']) ?>">All users →</a>
           </div>
           <?php if (!$pendingVerifs && !$pendingClubs && !$upgrades): ?>
@@ -242,12 +239,15 @@ function render_admin_workspace(array $u): void {
     <?php elseif ($tab === 'users'):
         $uq = trim((string)($_GET['uq'] ?? ''));
         $urole = (string)($_GET['urole'] ?? 'all');
-        $ustatus = (string)($_GET['ustatus'] ?? 'all');
+        $ustatus = (string)($_GET['ustatus'] ?? ($_GET['status'] ?? 'all'));
         $usort = (string)($_GET['usort'] ?? 'newest');
         $upage = max(1, (int)($_GET['upage'] ?? 1));
         $perPage = 12;
 
         $where = ['1=1'];
+        if ($ctype === 'post') {
+            $where[] = "t.visibility <> 'limited'";
+        }
         $params = [];
         if ($uq !== '') {
             $where[] = '(u.name ILIKE ? OR u.email ILIKE ? OR CAST(u.id AS TEXT) = ?)';
@@ -397,6 +397,9 @@ function render_admin_workspace(array $u): void {
         ][$ctype];
 
         $where = ['1=1'];
+        if ($ctype === 'post') {
+            $where[] = "t.visibility <> 'limited'";
+        }
         $params = [];
         if ($cq !== '') {
             $where[] = $meta['search'];
@@ -543,7 +546,7 @@ function render_admin_workspace(array $u): void {
         $notices = $nQ->fetchAll();
         ?>
       <div class="two-col">
-        <section class="panel">
+        <section class="panel" id="site-settings">
           <h2>Live site settings</h2>
           <form method="post" action="<?= url('admin') ?>" class="stack">
             <?= csrf() ?><input type="hidden" name="op" value="save_settings"><input type="hidden" name="return_tab" value="controls">
@@ -563,7 +566,7 @@ function render_admin_workspace(array $u): void {
           </form>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="announcements">
           <h2>Publish announcement</h2>
           <form method="post" action="<?= url('admin') ?>" class="stack">
             <?= csrf() ?><input type="hidden" name="op" value="notice"><input type="hidden" name="return_tab" value="controls">
@@ -655,7 +658,7 @@ function render_admin_workspace(array $u): void {
         $aRows = $aQ->fetchAll();
         ?>
       <div class="two-col">
-        <section class="panel">
+        <section class="panel" id="post-reports">
           <h2>Content &amp; user reports</h2>
           <?php if (!$postReps && !$userReps): ?>
             <p class="muted" style="margin:0;">No open content or member reports.</p>
@@ -671,6 +674,7 @@ function render_admin_workspace(array $u): void {
               </div>
             </div>
           <?php endforeach; ?>
+          <div id="user-reports">
           <?php foreach ($userReps as $ur): ?>
             <div class="list-row">
               <div><b>User report: <a class="text-link" href="<?= url('profile', ['id' => (int)$ur['target_user_id']]) ?>"><?= e($ur['target_name']) ?></a></b><small>By <?= e($ur['reporter']) ?> · <?= e($ur['reason']) ?><?= !empty($ur['details']) ? ' — ' . e($ur['details']) : '' ?></small></div>
@@ -680,9 +684,10 @@ function render_admin_workspace(array $u): void {
               </div>
             </div>
           <?php endforeach; ?>
+          </div>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="problem-reports">
           <h2>Problem reports</h2>
           <?php if (!$probReps): ?>
             <p class="muted" style="margin:0;">No open problem reports.</p>

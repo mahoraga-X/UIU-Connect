@@ -139,6 +139,9 @@ function handle_action(string $p): void {
 
         case 'profile':
             $u = require_login();
+            if ($u['role'] === 'admin') {
+                handle_admin_profile_update($u);
+            }
             $connVis = (string)($_POST['connections_visibility'] ?? 'connected_people');
             if (!in_array($connVis, ['connections_of_connections', 'connected_people', 'only_me'], true)) {
                 $connVis = 'connected_people';
@@ -333,6 +336,9 @@ function handle_action(string $p): void {
         case 'clubs':
         case 'events':
             $u = require_login(true);
+            if ($u['role'] === 'admin' && in_array($p, ['research', 'projects', 'clubs'], true)) {
+                throw new RuntimeException('Administrator accounts manage campus modules from the Admin Console.');
+            }
             $c = [
                 'research' => ['research_opportunities', 'owner_user_id', 'title', 'area', 'open'],
                 'projects' => ['projects', 'owner_user_id', 'title', 'category', 'open'],
@@ -348,6 +354,9 @@ function handle_action(string $p): void {
 
         case 'messages':
             $u = require_login(true);
+            if ($u['role'] === 'admin') {
+                throw new RuntimeException('Personal messaging is unavailable for administrator accounts.');
+            }
             db()->prepare('INSERT INTO messages(conversation_id,sender_user_id,body,created_at) SELECT ?,?,?,CURRENT_TIMESTAMP WHERE EXISTS(SELECT 1 FROM conversation_participants WHERE conversation_id=? AND user_id=?)')
                 ->execute([(int)$_POST['conversation_id'], $u['id'], txt('body', 2000), (int)$_POST['conversation_id'], $u['id']]);
             flash('Message sent if you are a conversation participant.');
@@ -431,7 +440,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=46">
+  <link rel="stylesheet" href="assets/css/app.css?v=47">
 </head>
 <?php $hasActiveChat = ($page === 'messages' && ((int)($_GET['conversation_id'] ?? $_GET['id'] ?? 0) > 0)); ?>
 <body class="page-<?= e($page) ?><?= $hasActiveChat ? ' has-active-chat' : '' ?>">
@@ -584,10 +593,17 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>
         <span>Home</span>
       </a>
-      <a class="<?= $page === 'network' ? 'active lime-glow-active' : '' ?>" href="<?= url('network') ?>">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>Network</span>
-      </a>
+      <?php if ($user && ($user['role'] ?? '') === 'admin'): ?>
+        <a class="<?= $page === 'admin' ? 'active lime-glow-active' : '' ?>" href="<?= url('admin') ?>">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Admin</span>
+        </a>
+      <?php else: ?>
+        <a class="<?= $page === 'network' ? 'active lime-glow-active' : '' ?>" href="<?= url('network') ?>">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Network</span>
+        </a>
+      <?php endif; ?>
       <a class="<?= $page === 'jobs' ? 'active lime-glow-active' : '' ?>" href="<?= url('jobs') ?>">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 12h20"/></svg>
         <span>Jobs</span>
@@ -684,14 +700,16 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
               </div>
             </section>
           </div>
-          <a href="<?= url('messages') ?>" id="nav-msg-link" class="msg-pill msg-icon-btn <?= $page === 'messages' ? 'active lime-glow-active' : '' ?>" title="Messages" aria-label="Messages<?= $convCount > 0 ? ' (' . $convCount . ' unread)' : '' ?>">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span id="msg-badge" class="msg-badge" <?= $convCount > 0 ? '' : 'hidden' ?>><?= $convCount > 99 ? '99+' : $convCount ?></span>
-          </a>
+          <?php if (($user['role'] ?? '') !== 'admin'): ?>
+            <a href="<?= url('messages') ?>" id="nav-msg-link" class="msg-pill msg-icon-btn <?= $page === 'messages' ? 'active lime-glow-active' : '' ?>" title="Messages" aria-label="Messages<?= $convCount > 0 ? ' (' . $convCount . ' unread)' : '' ?>">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span id="msg-badge" class="msg-badge" <?= $convCount > 0 ? '' : 'hidden' ?>><?= $convCount > 99 ? '99+' : $convCount ?></span>
+            </a>
+          <?php endif; ?>
         </div>
         <span class="top-divider" aria-hidden="true"></span>
         <?php if ($user['role'] === 'admin'): ?>
-          <a class="admin-link <?= $page === 'admin' ? 'active' : '' ?>" href="<?= url('admin') ?>">Admin</a>
+          <a class="admin-link <?= $page === 'admin' ? 'active' : '' ?>" href="<?= url('admin') ?>">Console</a>
         <?php endif; ?>
         <div class="user-menu-dropdown" id="user-menu-dropdown">
           <button type="button" id="user-menu-btn" class="user-chip user-menu-trigger <?= in_array($page, ['profile', 'settings', 'help'], true) ? 'active' : '' ?>" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu-panel" title="Account menu">
@@ -741,12 +759,14 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
                 <span class="user-menu-arrow" aria-hidden="true">›</span>
               </a>
 
-              <button type="button" role="menuitem" id="user-open-report-problem" class="user-menu-item">
-                <span class="user-menu-ico" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                </span>
-                <span class="user-menu-label">Report a problem</span>
-              </button>
+              <?php if (($user['role'] ?? '') !== 'admin'): ?>
+                <button type="button" role="menuitem" id="user-open-report-problem" class="user-menu-item">
+                  <span class="user-menu-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  </span>
+                  <span class="user-menu-label">Report a problem</span>
+                </button>
+              <?php endif; ?>
 
               <button type="button" role="menuitem" id="user-open-display-btn" class="user-menu-item">
                 <span class="user-menu-ico" aria-hidden="true">
@@ -929,10 +949,17 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>
         <span>Home</span>
       </a>
-      <a class="<?= $page === 'network' ? 'active lime-glow-active' : '' ?>" href="<?= url('network') ?>">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>Network</span>
-      </a>
+      <?php if (($user['role'] ?? '') === 'admin'): ?>
+        <a class="<?= $page === 'admin' ? 'active lime-glow-active' : '' ?>" href="<?= url('admin') ?>">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Admin</span>
+        </a>
+      <?php else: ?>
+        <a class="<?= $page === 'network' ? 'active lime-glow-active' : '' ?>" href="<?= url('network') ?>">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Network</span>
+        </a>
+      <?php endif; ?>
       <a class="<?= $page === 'jobs' ? 'active lime-glow-active' : '' ?>" href="<?= url('jobs') ?>">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 12h20"/></svg>
         <span>Jobs</span>

@@ -114,12 +114,53 @@ if ($convId && $convId > 0) {
     serve_stored_media((string)($stmt->fetchColumn() ?: ''), 'chat');
 }
 
+$adminPhotoId = filter_input(INPUT_GET, 'admin_photo', FILTER_VALIDATE_INT);
+if ($adminPhotoId && $adminPhotoId > 0) {
+    $u = me();
+    if (!$u) {
+        http_response_code(403);
+        exit;
+    }
+    $apQ = db()->prepare("SELECT ap.photo_path FROM admin_profiles ap JOIN users u ON u.id = ap.user_id WHERE ap.user_id = ? AND u.role = 'admin' AND u.status = 'active' LIMIT 1");
+    $apQ->execute([$adminPhotoId]);
+    serve_stored_media((string)($apQ->fetchColumn() ?: ''), 'profile');
+}
+
 $postId = filter_input(INPUT_GET, 'post', FILTER_VALIDATE_INT);
 if (!$postId || $postId < 1) {
     http_response_code(404);
     exit;
 }
 
-$stmt = db()->prepare("SELECT image_path FROM posts WHERE id = ? AND status = 'published' LIMIT 1");
+$stmt = db()->prepare("SELECT p.image_path, p.user_id, p.visibility FROM posts p WHERE p.id = ? AND p.status = 'published' LIMIT 1");
 $stmt->execute([$postId]);
-serve_stored_media((string)($stmt->fetchColumn() ?: ''), 'feed');
+$postRow = $stmt->fetch();
+if (!$postRow) {
+    http_response_code(404);
+    exit;
+}
+$vis = (string)($postRow['visibility'] ?? 'signed_in_users');
+$authorId = (int)$postRow['user_id'];
+$u = current_user();
+$uid = (int)($u['id'] ?? 0);
+if ($vis === 'limited') {
+    if ($uid < 1 || $uid !== $authorId) {
+        http_response_code(403);
+        exit;
+    }
+} elseif ($vis === 'connections_only') {
+    if ($uid < 1) {
+        http_response_code(403);
+        exit;
+    }
+    $isAdm = ($u['role'] ?? '') === 'admin';
+    if ($uid !== $authorId && !$isAdm) {
+        $cChk = db()->prepare("SELECT 1 FROM connections WHERE user_low_id=LEAST(CAST(? AS BIGINT),CAST(? AS BIGINT)) AND user_high_id=GREATEST(CAST(? AS BIGINT),CAST(? AS BIGINT)) AND status='accepted' LIMIT 1");
+        $cChk->execute([$uid, $authorId, $uid, $authorId]);
+        if (!$cChk->fetchColumn()) {
+            http_response_code(403);
+            exit;
+        }
+    }
+}
+serve_stored_media((string)($postRow['image_path'] ?? ''), 'feed');

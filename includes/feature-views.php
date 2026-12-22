@@ -272,10 +272,101 @@ function feature_view(string $p, ?array $u): bool {
     }
 
     // -------------------------------------------------------------------------
+    // SINGLE POST DIRECT LINK VIEW (SERVER-SIDE PRIVACY ENFORCED)
+    // -------------------------------------------------------------------------
+    if ($p === 'post') {
+        $uid = (int)$u['id'];
+        $viewerIsAdmin = ($u['role'] === 'admin');
+        $postId = (int)($_GET['id'] ?? 0);
+        if ($postId <= 0) {
+            echo '<section class="restricted"><h1>Post unavailable</h1><p class="muted">The requested post could not be found.</p><a class="button" href="' . url('feed') . '">Back to feed</a></section>';
+            return true;
+        }
+        $pq = db()->prepare("SELECT p.*, u.name, u.role,
+                CASE
+                    WHEN p.image_path IS NULL OR p.image_path = '' THEN ''
+                    WHEN LEFT(p.image_path, 11) = 'data:image/' THEN 'api/media.php?post=' || p.id
+                    ELSE p.image_path
+                END AS image_path,
+                COALESCE(sp.department, ap.department, fp.department) AS department,
+                COALESCE(sp.program, ap.\"current_role\", fp.designation) AS subtitle,
+                (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS like_count,
+                (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'visible') AS comment_count,
+                EXISTS(SELECT 1 FROM post_likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?) AS liked_by_me,
+                EXISTS(SELECT 1 FROM saved_posts spv WHERE spv.post_id = p.id AND spv.user_id = ?) AS is_saved
+            FROM posts p
+            JOIN users u ON u.id = p.user_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            LEFT JOIN alumni_profiles ap ON ap.user_id = u.id
+            LEFT JOIN faculty_profiles fp ON fp.user_id = u.id
+            WHERE p.id = ? AND p.status = 'published'
+              AND (
+                p.user_id = ?
+                OR (? = 1 AND p.visibility IN ('signed_in_users', 'connections_only'))
+                OR (? = 0 AND (
+                  p.visibility = 'signed_in_users'
+                  OR (
+                    p.visibility = 'connections_only'
+                    AND (
+                      u.role = 'admin'
+                      OR EXISTS(
+                        SELECT 1 FROM connections c
+                        WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
+                          AND c.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
+                          AND c.status = 'accepted'
+                      )
+                    )
+                  )
+                ))
+              )
+            LIMIT 1");
+        $pq->execute([$uid, $uid, $postId, $uid, $viewerIsAdmin ? 1 : 0, $viewerIsAdmin ? 1 : 0, $uid, $uid]);
+        $r = $pq->fetch();
+        if (!$r) {
+            http_response_code(404);
+            echo '<section class="restricted"><h1>Post unavailable</h1><p class="muted">This post does not exist or is set to private (Only me).</p><a class="button" href="' . url('feed') . '">Back to feed</a></section>';
+            return true;
+        }
+        $liked = filter_var($r['liked_by_me'], FILTER_VALIDATE_BOOLEAN);
+        $isSaved = filter_var($r['is_saved'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $visMeta = post_visibility_meta((string)($r['visibility'] ?? 'signed_in_users'));
+        ?>
+        <div class="up-strip">
+          <a class="up-back" href="<?= url('feed') ?>">← Back to feed</a>
+          <span class="pill accent"><?= e(status_label((string)$r['post_type'])) ?></span>
+        </div>
+        <article class="panel post-card" id="post-<?= (int)$r['id'] ?>">
+          <div class="post-head">
+            <div class="post-author">
+              <span class="avatar md"><?= e(mb_strtoupper(mb_substr($r['name'], 0, 1))) ?></span>
+              <div>
+                <a class="post-author-name" href="<?= url('profile', ['id' => $r['user_id']]) ?>"><?= e($r['name']) ?></a>
+                <span class="post-meta"><?= e(ucfirst($r['role'])) ?> · <?= e($r['created_at']) ?> UTC · <?= $visMeta['icon'] ?> <?= e($visMeta['label']) ?></span>
+              </div>
+            </div>
+            <?php render_post_more_menu($r, $uid, 'feed'); ?>
+          </div>
+          <?php if (trim((string)$r['content']) !== ''): ?><div class="post-body"><?= content($r['content']) ?></div><?php endif; ?>
+          <?php if (!empty($r['image_path'])): ?><div class="post-media"><img src="<?= e(post_image_src((string)$r['image_path'], (int)$r['id'])) ?>" alt="Post media"></div><?php endif; ?>
+          <div class="post-stats"><span><?= (int)$r['like_count'] ?> reactions</span><span><?= (int)$r['comment_count'] ?> comments</span></div>
+          <div class="post-actions">
+            <div class="inline-form">
+              <form method="post" action="<?= url('feed') ?>"><?= csrf() ?><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input type="hidden" name="op" value="<?= $liked ? 'unlike' : 'like' ?>"><button class="action-btn <?= $liked ? 'liked' : '' ?>"><?= $liked ? '♥ Liked' : '♡ Like' ?></button></form>
+              <form method="post" action="<?= url('feed') ?>"><?= csrf() ?><input type="hidden" name="op" value="toggle_save"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="action-btn <?= $isSaved ? 'saved' : '' ?>"><?= $isSaved ? '🔖 Saved' : '🔖 Save' ?></button></form>
+            </div>
+          </div>
+        </article>
+        <?php
+        render_post_modals();
+        return true;
+    }
+
+    // -------------------------------------------------------------------------
     // LINKEDIN-STYLE FEED
     // -------------------------------------------------------------------------
     if ($p === 'feed') {
         $uid = (int)$u['id'];
+        $viewerIsAdmin = ($u['role'] === 'admin');
         $filterType = (string)($_GET['type'] ?? 'all');
         $allowedTypes = ['all', 'general', 'project_update', 'achievement', 'question', 'opportunity'];
         if (!in_array($filterType, $allowedTypes, true)) {
@@ -322,17 +413,21 @@ function feature_view(string $p, ?array $u): bool {
                   AND NOT EXISTS(SELECT 1 FROM user_feed_mutes ufm WHERE ufm.user_id = ? AND ufm.target_user_id = p.user_id)
                   AND (
                     p.user_id = ?
-                    OR (
+                    OR (? = 1 AND p.visibility IN ('signed_in_users', 'connections_only'))
+                    OR (? = 0 AND (
                       p.visibility IN ('signed_in_users', 'connections_only')
-                      AND EXISTS(
-                        SELECT 1 FROM connections c
-                        WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
-                          AND c.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
-                          AND c.status = 'accepted'
+                      AND (
+                        u.role = 'admin'
+                        OR EXISTS(
+                          SELECT 1 FROM connections c
+                          WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
+                            AND c.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
+                            AND c.status = 'accepted'
+                        )
                       )
-                    )
+                    ))
                   )";
-        $params = [$uid, $uid, $uid, $uid, $uid, $uid, $uid, $uid, $uid];
+        $params = [$uid, $uid, $uid, $uid, $uid, $uid, $uid, $viewerIsAdmin ? 1 : 0, $viewerIsAdmin ? 1 : 0, $uid, $uid];
         if ($filterType !== 'all') {
             $sql .= ' AND p.post_type = ?';
             $params[] = $filterType;
@@ -368,7 +463,7 @@ function feature_view(string $p, ?array $u): bool {
                     LEFT JOIN alumni_profiles ap ON ap.user_id = u.id
                     LEFT JOIN faculty_profiles fp ON fp.user_id = u.id
                     LEFT JOIN connections c ON c.user_low_id = LEAST(CAST(? AS BIGINT), u.id) AND c.user_high_id = GREATEST(CAST(? AS BIGINT), u.id)
-                    WHERE u.id <> ? AND u.status = 'active'
+                    WHERE u.id <> ? AND u.status = 'active' AND u.role <> 'admin'
                       AND (c.id IS NULL OR c.status IN ('cancelled', 'rejected'))
                       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
                     ORDER BY u.id DESC LIMIT 4
@@ -377,7 +472,7 @@ function feature_view(string $p, ?array $u): bool {
         $sideQ->execute([$uid, $uid, $uid, $uid, $uid]);
         $sideRow = $sideQ->fetch() ?: [];
         $notices = json_decode((string)($sideRow['notices_json'] ?? '[]'), true) ?: [];
-        $suggested = json_decode((string)($sideRow['suggested_json'] ?? '[]'), true) ?: [];
+        $suggested = $viewerIsAdmin ? [] : (json_decode((string)($sideRow['suggested_json'] ?? '[]'), true) ?: []);
         $openJobs = json_decode((string)($sideRow['jobs_json'] ?? '[]'), true) ?: [];
         $typeLabels = [
             'all' => 'All updates',
@@ -402,21 +497,36 @@ function feature_view(string $p, ?array $u): bool {
                 <span class="pill <?= $u['status'] === 'active' ? 'active' : 'pending' ?>"><?= e(status_label($u['status'])) ?></span>
               </div>
               <div class="rail-stats">
-                <a class="rail-stat-row rail-stat-link" href="<?= url('connections') ?>"><span>Connections</span><b><?= $myConnections ?></b></a>
-                <div class="rail-stat-row"><span>Published posts</span><b><?= $myPosts ?></b></div>
-                <?php if ($u['role'] === 'student'): ?>
-                  <div class="rail-stat-row"><span>Harvard CV</span><b><?= !empty($myProfile['cv_path']) ? 'Ready' : 'Not set' ?></b></div>
+                <?php if ($viewerIsAdmin): ?>
+                  <div class="rail-stat-row"><span>Feed scope</span><b>All campus members</b></div>
+                  <div class="rail-stat-row"><span>Visibility rule</span><b>All except Only me</b></div>
+                <?php else: ?>
+                  <a class="rail-stat-row rail-stat-link" href="<?= url('connections') ?>"><span>Connections</span><b><?= $myConnections ?></b></a>
+                  <div class="rail-stat-row"><span>Published posts</span><b><?= $myPosts ?></b></div>
+                  <?php if ($u['role'] === 'student'): ?>
+                    <div class="rail-stat-row"><span>Harvard CV</span><b><?= !empty($myProfile['cv_path']) ? 'Ready' : 'Not set' ?></b></div>
+                  <?php endif; ?>
                 <?php endif; ?>
               </div>
               <div class="rail-links">
-                <a class="active" href="<?= url('feed') ?>"><span>Community feed</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('profile') ?>"><span>Developer portfolio</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('cv') ?>"><span>Generate CV</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('collaboration') ?>"><span>Collaboration hub</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('events') ?>"><span>Campus events</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('notices') ?>"><span>Campus notices</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('clubs') ?>"><span>Clubs &amp; societies</span><span class="rail-arrow" aria-hidden="true">→</span></a>
-                <a href="<?= url('applications') ?>"><span>My applications</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                <?php if ($viewerIsAdmin): ?>
+                  <a class="active" href="<?= url('feed') ?>"><span>Community feed</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('profile') ?>"><span>Admin work hub</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('admin', ['tab' => 'overview']) ?>"><span>Dashboard</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('admin', ['tab' => 'users']) ?>"><span>Manage users</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('admin', ['tab' => 'content']) ?>"><span>Manage content</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('admin', ['tab' => 'controls']) . '#announcements' ?>"><span>Announcements</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('admin', ['tab' => 'controls']) . '#site-settings' ?>"><span>Site settings</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                <?php else: ?>
+                  <a class="active" href="<?= url('feed') ?>"><span>Community feed</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('profile') ?>"><span>Developer portfolio</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('cv') ?>"><span>Generate CV</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('collaboration') ?>"><span>Collaboration hub</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('events') ?>"><span>Campus events</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('notices') ?>"><span>Campus notices</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('clubs') ?>"><span>Clubs &amp; societies</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                  <a href="<?= url('applications') ?>"><span>My applications</span><span class="rail-arrow" aria-hidden="true">→</span></a>
+                <?php endif; ?>
               </div>
             </section>
           </aside>
@@ -631,32 +741,34 @@ function feature_view(string $p, ?array $u): bool {
               <?php endif; ?>
             </section>
 
-            <section class="panel">
-              <h2>People to connect</h2>
-              <?php if (!$suggested): ?>
-                <p class="muted small-text">Explore the <a class="text-link" href="<?= url('network') ?>">member directory</a>.</p>
-              <?php else: ?>
-                <div class="mini-list">
-                  <?php foreach ($suggested as $person): ?>
-                    <div class="mini-item">
-                      <div>
-                        <b><a href="<?= url('profile', ['id' => $person['id']]) ?>"><?= e($person['name']) ?></a></b>
-                        <small><?= e(ucfirst($person['role'])) ?><?= !empty($person['department']) ? ' · ' . e($person['department']) : '' ?></small>
+            <?php if (!$viewerIsAdmin): ?>
+              <section class="panel">
+                <h2>People to connect</h2>
+                <?php if (!$suggested): ?>
+                  <p class="muted small-text">Explore the <a class="text-link" href="<?= url('network') ?>">member directory</a>.</p>
+                <?php else: ?>
+                  <div class="mini-list">
+                    <?php foreach ($suggested as $person): ?>
+                      <div class="mini-item">
+                        <div>
+                          <b><a href="<?= url('profile', ['id' => $person['id']]) ?>"><?= e($person['name']) ?></a></b>
+                          <small><?= e(ucfirst($person['role'])) ?><?= !empty($person['department']) ? ' · ' . e($person['department']) : '' ?></small>
+                        </div>
+                        <?php if ($u['status'] === 'active'): ?>
+                          <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($person['name']) ?>">
+                            <?= csrf() ?>
+                            <input type="hidden" name="op" value="request">
+                            <input type="hidden" name="return_to" value="feed">
+                            <input type="hidden" name="target_id" value="<?= $person['id'] ?>">
+                            <button class="button small soft">Connect</button>
+                          </form>
+                        <?php endif; ?>
                       </div>
-                      <?php if ($u['status'] === 'active'): ?>
-                        <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($person['name']) ?>">
-                          <?= csrf() ?>
-                          <input type="hidden" name="op" value="request">
-                          <input type="hidden" name="return_to" value="feed">
-                          <input type="hidden" name="target_id" value="<?= $person['id'] ?>">
-                          <button class="button small soft">Connect</button>
-                        </form>
-                      <?php endif; ?>
-                    </div>
-                  <?php endforeach; ?>
-                </div>
-              <?php endif; ?>
-            </section>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              </section>
+            <?php endif; ?>
 
             <section class="panel">
               <h2>Open opportunities</h2>
@@ -708,6 +820,9 @@ function feature_view(string $p, ?array $u): bool {
                   AND u.status = 'active'
                   AND (u.role <> 'student' OR sp.visibility IS NULL OR sp.visibility = 'signed_in_users' OR (sp.visibility = 'connections_only' AND c.status = 'accepted'))";
         $params = [$uid, $uid, $uid, $uid, $uid];
+        if ($search === '') {
+            $sql .= " AND u.role <> 'admin'";
+        }
         if ($roleFilter !== 'all') {
             $sql .= ' AND u.role = ?';
             $params[] = $roleFilter;
@@ -745,28 +860,32 @@ function feature_view(string $p, ?array $u): bool {
         </div>
 
         <?php
+        $viewerIsAdminNet = ($u['role'] === 'admin');
         $incomingReqs = [];
-        if ($search === '' && $roleFilter === 'all' && count($people) < 100) {
-            foreach ($people as $pr) {
-                if (!$pr['blocked'] && $pr['connection_status'] === 'pending' && (int)$pr['requester_id'] !== $uid) {
-                    $incomingReqs[] = [
-                        'connection_id' => (int)$pr['connection_id'],
-                        'requester_id' => (int)$pr['id'],
-                        'requester_name' => (string)$pr['name'],
-                        'requester_role' => (string)$pr['role'],
-                        'initial' => mb_strtoupper(mb_substr((string)$pr['name'], 0, 1)),
-                        'subtitle' => (string)($pr['program'] ?? $pr['current_role'] ?? $pr['designation'] ?? ''),
-                        'department' => (string)($pr['department'] ?? $pr['alumni_department'] ?? $pr['faculty_department'] ?? 'UIU'),
-                        'profile_url' => 'index.php?page=profile&id=' . (int)$pr['id'],
-                    ];
+        if (!$viewerIsAdminNet) {
+            if ($search === '' && $roleFilter === 'all' && count($people) < 100) {
+                foreach ($people as $pr) {
+                    if (!$pr['blocked'] && $pr['role'] !== 'admin' && $pr['connection_status'] === 'pending' && (int)$pr['requester_id'] !== $uid) {
+                        $incomingReqs[] = [
+                            'connection_id' => (int)$pr['connection_id'],
+                            'requester_id' => (int)$pr['id'],
+                            'requester_name' => (string)$pr['name'],
+                            'requester_role' => (string)$pr['role'],
+                            'initial' => mb_strtoupper(mb_substr((string)$pr['name'], 0, 1)),
+                            'subtitle' => (string)($pr['program'] ?? $pr['current_role'] ?? $pr['designation'] ?? ''),
+                            'department' => (string)($pr['department'] ?? $pr['alumni_department'] ?? $pr['faculty_department'] ?? 'UIU'),
+                            'profile_url' => 'index.php?page=profile&id=' . (int)$pr['id'],
+                        ];
+                    }
                 }
+            } else {
+                require_once __DIR__ . '/connection-service.php';
+                $liveNetSnap = conn_live_snapshot($uid, 0, false);
+                $incomingReqs = $liveNetSnap['pending_incoming'] ?? [];
             }
-        } else {
-            require_once __DIR__ . '/connection-service.php';
-            $liveNetSnap = conn_live_snapshot($uid, 0, false);
-            $incomingReqs = $liveNetSnap['pending_incoming'] ?? [];
         }
         ?>
+        <?php if (!$viewerIsAdminNet): ?>
         <section id="network-incoming-wrap" class="panel net-incoming-panel" data-csrf="<?= e($_SESSION['csrf_token'] ?? '') ?>" <?= $incomingReqs ? '' : 'hidden' ?>>
           <div class="net-incoming-head">
             <div>
@@ -810,6 +929,7 @@ function feature_view(string $p, ?array $u): bool {
             <?php endforeach; ?>
           </div>
         </section>
+        <?php endif; ?>
 
         <section class="card-grid" id="network-card-grid" data-csrf="<?= e($_SESSION['csrf_token'] ?? '') ?>">
           <?php $shown = 0; foreach ($people as $r):
@@ -851,9 +971,9 @@ function feature_view(string $p, ?array $u): bool {
               </p>
 
               <div class="op-actions">
-                <a class="button small outline" href="<?= url('profile', ['id' => $r['id']]) ?>">View portfolio</a>
+                <a class="button small outline" href="<?= url('profile', ['id' => $r['id']]) ?>"><?= $r['role'] === 'admin' ? 'Official profile' : 'View portfolio' ?></a>
 
-                <?php if ($u['status'] === 'active'): ?>
+                <?php if (!$viewerIsAdminNet && $r['role'] !== 'admin' && $u['status'] === 'active'): ?>
                   <span class="net-conn-actions">
                     <?php if (!$r['connection_id'] || in_array($r['connection_status'], ['cancelled', 'rejected'], true)): ?>
                       <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-conn-name="<?= e($r['name']) ?>">
@@ -924,6 +1044,10 @@ function feature_view(string $p, ?array $u): bool {
         $targetUser = $tStmt->fetch();
         if (!$targetUser || (!$isOwner && $targetUser['status'] !== 'active')) {
             echo '<section class="restricted"><h1>Connections unavailable</h1><p class="muted">This member could not be found.</p><a class="button" href="' . url('network') . '">Back to network</a></section>';
+            return true;
+        }
+        if ($targetUser['role'] === 'admin' || $u['role'] === 'admin') {
+            echo '<section class="restricted"><h1>Connections unavailable</h1><p class="muted">Administrator accounts are system staff and do not use personal connection lists.</p><a class="button" href="' . url($u['role'] === 'admin' ? 'admin' : 'feed') . '">Continue</a></section>';
             return true;
         }
 
@@ -1055,15 +1179,22 @@ function feature_view(string $p, ?array $u): bool {
     }
 
     // -------------------------------------------------------------------------
-    // PORTFOLIO PROFILE (STUDENT / ALUMNI / FACULTY)
+    // PORTFOLIO PROFILE (STUDENT / ALUMNI / FACULTY) & DUAL ADMIN PROFILE
     // -------------------------------------------------------------------------
     if ($p === 'profile') {
-        require_once __DIR__ . '/harvard-cv.php';
         $viewerId = (int)$u['id'];
         $targetId = (int)($_GET['id'] ?? $viewerId);
         if ($targetId <= 0) {
             $targetId = $viewerId;
         }
+        $roleChk = db()->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
+        $roleChk->execute([$targetId]);
+        if ($roleChk->fetchColumn() === 'admin') {
+            require_once __DIR__ . '/admin-profile-view.php';
+            render_admin_profile_workspace($u, $targetId);
+            return true;
+        }
+        require_once __DIR__ . '/harvard-cv.php';
         $isOwner = $targetId === $viewerId;
 
         $data = load_portfolio_data($targetId, $viewerId);
@@ -1204,7 +1335,7 @@ function feature_view(string $p, ?array $u): bool {
                   <span class="up-avail-dot"></span>
                   <span><?= e($availLabel) ?></span>
                 </div>
-                <?php if (!$isOwner && $u['status'] === 'active'): ?>
+                <?php if (!$isOwner && $u['role'] !== 'admin' && $u['status'] === 'active'): ?>
                   <div id="profile-conn-slot" class="up-conn-slot">
                     <?php if (!$connRow || in_array($connRow['status'], ['cancelled', 'rejected'], true)): ?>
                       <form method="post" action="<?= url('network') ?>" class="js-live-conn-form" data-profile-conn="1">
@@ -1421,7 +1552,7 @@ function feature_view(string $p, ?array $u): bool {
 
             <div class="up-action-stack">
               <?php if (!$isOwner): ?>
-                <?php if ($u['status'] === 'active'): ?>
+                <?php if ($u['status'] === 'active' && $u['role'] !== 'admin'): ?>
                   <form method="post" action="<?= url('messages') ?>">
                     <?= csrf() ?>
                     <input type="hidden" name="op" value="start_direct">
@@ -2317,6 +2448,10 @@ function feature_view(string $p, ?array $u): bool {
     // HARVARD STYLE CV STUDIO (ONE-CLICK CREATE & START APPLICATION)
     // -------------------------------------------------------------------------
     if ($p === 'cv') {
+        if ($u['role'] === 'admin') {
+            echo '<section class="restricted"><h1>Member CV Studio</h1><p class="muted">Administrator accounts do not generate student or alumni CVs.</p><a class="button" href="' . url('admin') . '">Open Admin Console</a></section>';
+            return true;
+        }
         require_once __DIR__ . '/harvard-cv.php';
         $data = load_portfolio_data((int)$u['id']);
         $applyJob = (int)($_GET['apply_job'] ?? 0);
@@ -2431,6 +2566,50 @@ function feature_view(string $p, ?array $u): bool {
     // SETTINGS & PRIVACY HUB
     // -------------------------------------------------------------------------
     if ($p === 'settings') {
+        if ($u['role'] === 'admin') {
+            $prefs = notification_prefs((int)$u['id']);
+            ?>
+            <section class="page-head">
+              <div>
+                <span class="eyebrow">ADMINISTRATOR ACCOUNT</span>
+                <h1>Settings &amp; Security</h1>
+                <p>Manage your staff account password, notifications, and live platform configuration.</p>
+              </div>
+              <div class="page-head-actions">
+                <a class="button small outline" href="<?= url('admin', ['tab' => 'controls']) . '#site-settings' ?>">Site Settings</a>
+                <a class="button small outline" href="<?= url('profile') ?>">Work Hub</a>
+              </div>
+            </section>
+            <div class="two-col">
+              <section class="panel stack">
+                <div><h2>Account Security &amp; Password</h2><p class="muted" style="margin:4px 0 0;">Signed in as <strong><?= e($u['email']) ?></strong> · Role: <strong>Administrator</strong></p></div>
+                <form method="post" action="<?= url('settings') ?>" class="stack">
+                  <?= csrf() ?>
+                  <input type="hidden" name="op" value="password_change">
+                  <input type="hidden" name="return_to" value="settings">
+                  <?= field('Current password', 'current_password', '', 'password', 'required') ?>
+                  <div class="form-grid">
+                    <?= field('New password', 'new_password', '', 'password', 'required') ?>
+                    <?= field('Confirm new password', 'confirm_password', '', 'password', 'required') ?>
+                  </div>
+                  <button class="button outline">Update Password</button>
+                </form>
+              </section>
+              <section class="panel stack">
+                <div><h2>Notification Preferences</h2><p class="muted" style="margin:4px 0 0;">Choose which alerts appear in your notification panel.</p></div>
+                <form method="post" action="<?= url('settings') ?>" class="stack">
+                  <?= csrf() ?>
+                  <input type="hidden" name="op" value="save_notifications">
+                  <label class="notif-toggle-row"><span>Post reactions</span><input type="checkbox" name="pref_post_likes" <?= !empty($prefs['post_likes']) ? 'checked' : '' ?>></label>
+                  <label class="notif-toggle-row"><span>Comments &amp; mentions</span><input type="checkbox" name="pref_comments_mentions" <?= !empty($prefs['comments_mentions']) ? 'checked' : '' ?>></label>
+                  <label class="notif-toggle-row"><span>Job &amp; research updates</span><input type="checkbox" name="pref_job_research" <?= !empty($prefs['job_research']) ? 'checked' : '' ?>></label>
+                  <button class="button">Save Notification Settings</button>
+                </form>
+              </section>
+            </div>
+            <?php
+            return true;
+        }
         require_once __DIR__ . '/harvard-cv.php';
         require_once __DIR__ . '/connection-service.php';
         $uid = (int)$u['id'];

@@ -16,13 +16,20 @@ const UIU_REPORT_REASONS = [
 
 function conn_send_request(array $actor, int $targetId): int {
     $uid = (int)$actor['id'];
+    if (($actor['role'] ?? '') === 'admin') {
+        throw new RuntimeException('Administrator accounts do not send connection requests.');
+    }
     if ($targetId < 1 || $targetId === $uid) {
         throw new RuntimeException('That member is unavailable.');
     }
-    $s = db()->prepare('SELECT status FROM users WHERE id=?');
+    $s = db()->prepare('SELECT status, role FROM users WHERE id=?');
     $s->execute([$targetId]);
-    if ($s->fetchColumn() !== 'active') {
+    $targetRow = $s->fetch();
+    if (!$targetRow || $targetRow['status'] !== 'active') {
         throw new RuntimeException('That member is unavailable.');
+    }
+    if ($targetRow['role'] === 'admin') {
+        throw new RuntimeException('Connection requests cannot be sent to administrator accounts.');
     }
     $s = db()->prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)');
     $s->execute([$uid, $targetId, $targetId, $uid]);
@@ -86,7 +93,17 @@ function conn_update_status(array $actor, int $connId, string $op): void {
         throw new RuntimeException('Invalid connection operation.');
     }
     $uid = (int)$actor['id'];
+    if (($actor['role'] ?? '') === 'admin') {
+        throw new RuntimeException('Administrator accounts do not manage personal connection requests.');
+    }
     $reqIdToNotify = 0;
+    if ($op === 'disconnect') {
+        $peerQ = db()->prepare("SELECT u.role FROM connections c JOIN users u ON u.id = CASE WHEN c.user_low_id = ? THEN c.user_high_id ELSE c.user_low_id END WHERE c.id = ? LIMIT 1");
+        $peerQ->execute([$uid, $connId]);
+        if ($peerQ->fetchColumn() === 'admin') {
+            throw new RuntimeException('Administrator links cannot be removed or disconnected.');
+        }
+    }
     if ($op === 'accept') {
         $rq = db()->prepare("SELECT requester_id FROM connections WHERE id=? AND (user_low_id=? OR user_high_id=?) AND requester_id<>? AND status='pending'");
         $rq->execute([$connId, $uid, $uid, $uid]);
@@ -121,6 +138,15 @@ function conn_block_user(int $uid, int $targetId): void {
     if ($targetId === $uid || $targetId < 1) {
         throw new RuntimeException('You cannot block yourself.');
     }
+    $rq = db()->prepare('SELECT id, role FROM users WHERE id IN (?, ?)');
+    $rq->execute([$uid, $targetId]);
+    foreach ($rq->fetchAll() as $ur) {
+        if ($ur['role'] === 'admin') {
+            throw new RuntimeException((int)$ur['id'] === $uid
+                ? 'Administrator accounts should use moderation controls instead of personal blocks.'
+                : 'Administrator accounts cannot be blocked or disconnected.');
+        }
+    }
     db()->prepare('INSERT INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING')
         ->execute([$uid, $targetId]);
     db()->prepare("UPDATE connections SET status='cancelled' WHERE user_low_id=? AND user_high_id=?")
@@ -142,6 +168,15 @@ function conn_report_user(int $uid, int $targetId, string $reason, string $detai
 }
 
 function conn_live_snapshot(int $uid, int $profileId = 0, bool $includeNetwork = false): array {
+    $vq = db()->prepare('SELECT role FROM users WHERE id=? LIMIT 1');
+    $vq->execute([$uid]);
+    if ($vq->fetchColumn() === 'admin') {
+        return [
+            'pending_incoming' => [],
+            'pending_count' => 0,
+            'accepted_count' => 0,
+        ];
+    }
     $pendingStmt = db()->prepare(
         "SELECT c.id AS connection_id, c.requester_id, u.name AS requester_name, u.role AS requester_role,
                 COALESCE(sp.program, ap.\"current_role\", fp.designation, '') AS subtitle,
@@ -183,7 +218,10 @@ function conn_live_snapshot(int $uid, int $profileId = 0, bool $includeNetwork =
     ];
 
     if ($profileId > 0 && $profileId !== $uid) {
-        $blk = db()->prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)');
+        $tq = db()->prepare('SELECT role FROM users WHERE id=? LIMIT 1');
+        $tq->execute([$profileId]);
+        if ($tq->fetchColumn() !== 'admin') {
+            $blk = db()->prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)');
         $blk->execute([$uid, $profileId, $profileId, $uid]);
         $isBlocked = (bool)$blk->fetchColumn();
 
@@ -210,6 +248,7 @@ function conn_live_snapshot(int $uid, int $profileId = 0, bool $includeNetwork =
             'status' => $status,
             'connections_count' => (int)$pAccStmt->fetchColumn(),
         ];
+        }
     }
 
     if ($includeNetwork) {

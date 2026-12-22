@@ -9,6 +9,9 @@ function extended_action(string $p): bool {
 
     if ($p === 'cv' && $op === 'generate_harvard_cv') {
         $u = require_login(true);
+        if ($u['role'] === 'admin') {
+            throw new RuntimeException('Administrator accounts do not generate member CVs.');
+        }
         require_once __DIR__ . '/harvard-cv.php';
         $overrides = [
             'target_role' => txt('target_role', 180, false),
@@ -191,6 +194,9 @@ function extended_action(string $p): bool {
 
     if ($p === 'profile' && $op === 'item_add') {
         $u = require_login();
+        if ($u['role'] === 'admin') {
+            throw new RuntimeException('Use Edit Profile on your administrator work hub.');
+        }
         $kind = (string)($_POST['kind'] ?? '');
         if ($kind === 'skill' || $kind === 'interest') {
             $table = $kind === 'skill' ? 'user_skills' : 'user_interests';
@@ -237,6 +243,9 @@ function extended_action(string $p): bool {
 
     if ($p === 'profile' && $op === 'item_delete') {
         $u = require_login();
+        if ($u['role'] === 'admin') {
+            throw new RuntimeException('Use Edit Profile on your administrator work hub.');
+        }
         $kind = (string)($_POST['kind'] ?? '');
         if (in_array($kind, ['skill', 'interest'], true)) {
             $table = $kind === 'skill' ? 'user_skills' : 'user_interests';
@@ -364,11 +373,11 @@ function extended_action(string $p): bool {
     if ($p === 'feed' && $op) {
         $u = require_login(true);
         if ($op === 'like') {
-            $lk = db()->prepare("INSERT INTO post_likes(post_id,user_id,created_at) SELECT id,?,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published' ON CONFLICT DO NOTHING");
-            $lk->execute([$u['id'], $id]);
+            $lk = db()->prepare("INSERT INTO post_likes(post_id,user_id,created_at) SELECT id,?,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published' AND (user_id=? OR visibility<>'limited') ON CONFLICT DO NOTHING");
+            $lk->execute([$u['id'], $id, $u['id']]);
             if ($lk->rowCount() > 0) {
-                $ownerQ = db()->prepare("SELECT user_id FROM posts WHERE id=? AND status='published'");
-                $ownerQ->execute([$id]);
+                $ownerQ = db()->prepare("SELECT user_id FROM posts WHERE id=? AND status='published' AND (user_id=? OR visibility<>'limited')");
+                $ownerQ->execute([$id, $u['id']]);
                 $owner = (int)$ownerQ->fetchColumn();
                 if ($owner && $owner !== (int)$u['id']) {
                     $dupQ = db()->prepare("SELECT 1 FROM notifications WHERE user_id=? AND kind='post_like' AND target_type='post' AND target_id=? AND actor_user_id=? AND status='unread' LIMIT 1");
@@ -381,18 +390,27 @@ function extended_action(string $p): bool {
         } elseif ($op === 'unlike') {
             db()->prepare('DELETE FROM post_likes WHERE post_id=? AND user_id=?')->execute([$id, $u['id']]);
         } elseif ($op === 'comment') {
-            $ownerQ = db()->prepare("SELECT user_id FROM posts WHERE id=? AND status='published'");
-            $ownerQ->execute([$id]);
-            $owner = (int)$ownerQ->fetchColumn();
+            $ownerQ = db()->prepare("SELECT user_id FROM posts WHERE id=? AND status='published' AND (user_id=? OR visibility<>'limited')");
+            $ownerQ->execute([$id, $u['id']]);
+            $owner = $ownerQ->fetchColumn();
+            if ($owner === false) {
+                throw new RuntimeException('Post unavailable or private.');
+            }
+            $owner = (int)$owner;
             $commentText = txt('comment', 2000);
-            db()->prepare("INSERT INTO post_comments(post_id,user_id,content,created_at) SELECT id,?,?,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published'")
-                ->execute([$u['id'], $commentText, $id]);
+            db()->prepare("INSERT INTO post_comments(post_id,user_id,content,created_at) SELECT id,?,?,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published' AND (user_id=? OR visibility<>'limited')")
+                ->execute([$u['id'], $commentText, $id, $u['id']]);
             if ($owner && $owner !== (int)$u['id']) {
                 $commentKind = in_array($u['role'], ['alumni', 'faculty'], true) ? $u['role'] . '_interaction' : 'post_comment';
                 notify($owner, $commentKind, $u['name'] . ' commented on your post.', 'post', $id, (int)$u['id']);
             }
             notify_mentions($commentText, (int)$u['id'], (string)$u['name'], 'post', $id, $owner);
         } elseif ($op === 'report') {
+            $visChk = db()->prepare("SELECT 1 FROM posts WHERE id=? AND status='published' AND (user_id=? OR visibility<>'limited') LIMIT 1");
+            $visChk->execute([$id, $u['id']]);
+            if (!$visChk->fetchColumn()) {
+                throw new RuntimeException('Post unavailable or private.');
+            }
             $reason = txt('reason', 200);
             $details = txt('details', 1000, false);
             $fullReason = $details !== '' ? ($reason . ' — ' . $details) : $reason;
@@ -406,8 +424,8 @@ function extended_action(string $p): bool {
                 db()->prepare('DELETE FROM saved_posts WHERE user_id=? AND post_id=?')->execute([$u['id'], $id]);
                 flash('Post removed from your saved items.');
             } else {
-                db()->prepare("INSERT INTO saved_posts(user_id,post_id,created_at) SELECT ?,id,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published' ON CONFLICT DO NOTHING")
-                    ->execute([$u['id'], $id]);
+                db()->prepare("INSERT INTO saved_posts(user_id,post_id,created_at) SELECT ?,id,CURRENT_TIMESTAMP FROM posts WHERE id=? AND status='published' AND (user_id=? OR visibility<>'limited') ON CONFLICT DO NOTHING")
+                    ->execute([$u['id'], $id, $u['id']]);
                 flash('Post saved.');
             }
         } elseif ($op === 'edit_post') {
@@ -506,6 +524,9 @@ function extended_action(string $p): bool {
 
     if ($p === 'jobs' && $op) {
         $u = require_login(true);
+        if ($u['role'] === 'admin' && in_array($op, ['save', 'unsave', 'apply'], true)) {
+            throw new RuntimeException('Administrator accounts do not apply to or save personal job listings.');
+        }
         if ($op === 'save') {
             db()->prepare('INSERT INTO saved_jobs(user_id,job_id,created_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING')->execute([$u['id'], $id]);
         } elseif ($op === 'unsave') {
@@ -553,7 +574,7 @@ function extended_action(string $p): bool {
     if ($p === 'research' && $op) {
         $u = require_login(true);
         if ($op === 'create') {
-            if (!in_array($u['role'], ['faculty', 'alumni', 'admin'], true)) {
+            if (!in_array($u['role'], ['faculty', 'alumni'], true)) {
                 throw new RuntimeException('Research offers are posted by faculty or alumni.');
             }
             $resTitle = txt('title', 180);
@@ -618,6 +639,9 @@ function extended_action(string $p): bool {
 
     if ($p === 'projects' && $op) {
         $u = require_login(true);
+        if ($u['role'] === 'admin' && in_array($op, ['create', 'apply'], true)) {
+            throw new RuntimeException('Administrator accounts do not submit project proposals or join requests.');
+        }
         if ($op === 'create') {
             db()->prepare("INSERT INTO projects(owner_user_id,title,category,description,skills_needed,status,team_size,deadline,created_at) VALUES(?,?,?,?,'open',?,?,CURRENT_TIMESTAMP)")
                 ->execute([
@@ -736,6 +760,9 @@ function extended_action(string $p): bool {
             flash('Event cancelled; registered attendees were notified.');
             go('events');
         } elseif ($op === 'register') {
+            if ($u['role'] === 'admin') {
+                throw new RuntimeException('Administrator accounts do not register as event attendees.');
+            }
             $pdo = db();
             $pdo->beginTransaction();
             try {
@@ -766,6 +793,9 @@ function extended_action(string $p): bool {
 
     if ($p === 'clubs' && $op) {
         $u = require_login(true);
+        if ($u['role'] === 'admin' && in_array($op, ['create', 'join', 'leave'], true)) {
+            throw new RuntimeException('Administrator accounts cannot propose or join clubs as members.');
+        }
         if ($op === 'create') {
             $pdo = db();
             $pdo->beginTransaction();
@@ -833,16 +863,23 @@ function extended_action(string $p): bool {
 
     if ($p === 'messages' && $op) {
         $u = require_login(true);
+        if ($u['role'] === 'admin') {
+            throw new RuntimeException('Personal messaging is unavailable for administrator accounts.');
+        }
         $uid = (int)$u['id'];
         if ($op === 'start_direct') {
             $other = (int)($_POST['target_id'] ?? 0);
             if ($other === $uid || $other < 1) {
                 throw new RuntimeException('Choose another member.');
             }
-            $chkUser = db()->prepare("SELECT status FROM users WHERE id=? LIMIT 1");
+            $chkUser = db()->prepare("SELECT status, role FROM users WHERE id=? LIMIT 1");
             $chkUser->execute([$other]);
-            if ($chkUser->fetchColumn() !== 'active') {
+            $targetUser = $chkUser->fetch();
+            if (!$targetUser || $targetUser['status'] !== 'active') {
                 throw new RuntimeException('That member is unavailable.');
+            }
+            if ($targetUser['role'] === 'admin') {
+                throw new RuntimeException('Direct messages and message requests cannot be sent to administrator accounts.');
             }
             $s = db()->prepare('SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)');
             $s->execute([$uid, $other, $other, $uid]);
@@ -912,6 +949,7 @@ function extended_action(string $p): bool {
                  AND c.status = 'accepted'
                 WHERE u.id IN ($inList)
                   AND u.status = 'active'
+                  AND u.role <> 'admin'
                   AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))";
             $chkQ = db()->prepare($chkSql);
             $chkQ->execute(array_merge([$uid, $uid], $candidateIds, [$uid, $uid]));
@@ -1012,6 +1050,7 @@ function extended_action(string $p): bool {
                  AND c.status = 'accepted'
                 WHERE u.id IN ($inList)
                   AND u.status = 'active'
+                  AND u.role <> 'admin'
                   AND NOT EXISTS(SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id=? AND cp.user_id=u.id)
                   AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))");
             $qValid->execute(array_merge([$uid, $uid], $candidateIds, [$cid, $uid, $uid]));

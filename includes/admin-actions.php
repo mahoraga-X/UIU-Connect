@@ -32,6 +32,156 @@ function uiu_setting(string $key, string $default = ''): string {
     return $all[$key] ?? $default;
 }
 
+function ensure_admin_profiles_table(PDO $pdo): void {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS admin_profiles (
+        user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        photo_path TEXT NULL,
+        designation VARCHAR(160) NULL,
+        department VARCHAR(160) NULL,
+        phone VARCHAR(40) NULL,
+        role_summary VARCHAR(400) NULL,
+        updated_at TIMESTAMP NULL
+    )");
+    $done = true;
+}
+
+function admin_photo_src(?string $path, int $adminId): string {
+    $raw = trim((string)$path);
+    if ($raw === '' || $adminId < 1) {
+        return '';
+    }
+    if (str_starts_with($raw, 'api/media.php')) {
+        return $raw;
+    }
+    if (str_starts_with($raw, 'data:image/')) {
+        return 'api/media.php?admin_photo=' . $adminId;
+    }
+    return 'uploads/profile/' . basename($raw);
+}
+
+/**
+ * Server-enforced dual-view admin profile loader:
+ * - Self view (logged-in admin viewing own profile): includes contact details, pending queues, and recent actions.
+ * - Other viewers: strictly limited to official identity (name, role, photo, designation, department, role summary).
+ */
+function load_admin_profile_data(int $targetId, ?array $viewer): ?array {
+    if ($targetId < 1) {
+        return null;
+    }
+    $pdo = db();
+    ensure_admin_profiles_table($pdo);
+    $isSelf = ($viewer !== null && ($viewer['role'] ?? '') === 'admin' && (int)$viewer['id'] === $targetId);
+
+    if ($isSelf) {
+        $q = $pdo->prepare("SELECT u.id, u.name, u.email, u.role, u.status, u.created_at,
+                ap.photo_path, ap.designation, ap.department, ap.phone, ap.role_summary
+            FROM users u
+            LEFT JOIN admin_profiles ap ON ap.user_id = u.id
+            WHERE u.id = ? AND u.role = 'admin' LIMIT 1");
+        $q->execute([$targetId]);
+        $row = $q->fetch();
+        if (!$row) {
+            return null;
+        }
+        $pendingRow = $pdo->query("SELECT
+                (SELECT COUNT(*) FROM users WHERE status='pending_verification') AS verifications,
+                (SELECT COUNT(*) FROM club_profiles WHERE status='pending') AS clubs,
+                (SELECT COUNT(*) FROM user_verifications WHERE kind='alumni_upgrade' AND status='pending') AS upgrades,
+                (SELECT COUNT(*) FROM post_reports WHERE status IN ('open','under_review')) AS post_reports,
+                (SELECT COUNT(*) FROM user_reports WHERE status='open') AS user_reports,
+                (SELECT COUNT(*) FROM problem_reports WHERE status='open') AS problem_reports")->fetch() ?: [];
+        $logs = $pdo->query("SELECT a.action, a.entity_type, a.entity_id, a.created_at, u.name AS actor
+            FROM audit_logs a
+            LEFT JOIN users u ON u.id = a.actor_user_id
+            ORDER BY a.id DESC LIMIT 8")->fetchAll();
+        return [
+            'user' => [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'email' => (string)$row['email'],
+                'role' => (string)$row['role'],
+                'status' => (string)$row['status'],
+                'created_at' => (string)$row['created_at'],
+            ],
+            'profile' => [
+                'photo_path' => $row['photo_path'] ?? null,
+                'designation' => $row['designation'] ?? null,
+                'department' => $row['department'] ?? null,
+                'phone' => $row['phone'] ?? null,
+                'role_summary' => $row['role_summary'] ?? null,
+            ],
+            'pending' => array_map('intval', $pendingRow),
+            'recent_logs' => $logs,
+        ];
+    }
+
+    $q = $pdo->prepare("SELECT u.id, u.name, u.role, u.status,
+            ap.photo_path, ap.designation, ap.department, ap.role_summary
+        FROM users u
+        LEFT JOIN admin_profiles ap ON ap.user_id = u.id
+        WHERE u.id = ? AND u.role = 'admin' AND u.status = 'active' LIMIT 1");
+    $q->execute([$targetId]);
+    $row = $q->fetch();
+    if (!$row) {
+        return null;
+    }
+    return [
+        'user' => [
+            'id' => (int)$row['id'],
+            'name' => (string)$row['name'],
+            'role' => (string)$row['role'],
+            'status' => (string)$row['status'],
+        ],
+        'profile' => [
+            'photo_path' => $row['photo_path'] ?? null,
+            'designation' => $row['designation'] ?? null,
+            'department' => $row['department'] ?? null,
+            'role_summary' => $row['role_summary'] ?? null,
+        ],
+    ];
+}
+
+function handle_admin_profile_update(array $u): never {
+    if (($u['role'] ?? '') !== 'admin') {
+        throw new RuntimeException('Administrator access required.');
+    }
+    $pdo = db();
+    ensure_admin_profiles_table($pdo);
+    $uid = (int)$u['id'];
+    $name = txt('name', 120);
+    $designation = txt('designation', 160, false) ?: null;
+    $department = txt('department', 160, false) ?: null;
+    $phone = txt('phone', 40, false) ?: null;
+    $roleSummary = txt('role_summary', 400, false) ?: null;
+
+    $curQ = $pdo->prepare('SELECT photo_path FROM admin_profiles WHERE user_id = ? LIMIT 1');
+    $curQ->execute([$uid]);
+    $photoPath = $curQ->fetchColumn() ?: null;
+    if (!empty($_FILES['photo']['name'])) {
+        $photoPath = store_uploaded_image($_FILES['photo'], 'profile', 480);
+    }
+
+    $pdo->prepare('UPDATE users SET name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$name, $uid]);
+    $pdo->prepare("INSERT INTO admin_profiles(user_id, photo_path, designation, department, phone, role_summary, updated_at)
+        VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)
+        ON CONFLICT (user_id) DO UPDATE SET
+            photo_path = EXCLUDED.photo_path,
+            designation = EXCLUDED.designation,
+            department = EXCLUDED.department,
+            phone = EXCLUDED.phone,
+            role_summary = EXCLUDED.role_summary,
+            updated_at = CURRENT_TIMESTAMP")
+        ->execute([$uid, $photoPath, $designation, $department, $phone, $roleSummary]);
+    $_SESSION['user']['name'] = $name;
+    log_action('admin_profile_update', 'user', $uid);
+    flash('Official administrator profile updated.');
+    go('profile');
+}
+
 function admin_active_count(PDO $pdo, int $excludeUid = 0): int {
     $q = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role='admin' AND status='active' AND id<>?");
     $q->execute([$excludeUid]);
@@ -48,6 +198,11 @@ function admin_redirect_back(): never {
 }
 
 function admin_delete_post_tx(PDO $pdo, int $postId): void {
+    $chk = $pdo->prepare("SELECT visibility FROM posts WHERE id=? LIMIT 1");
+    $chk->execute([$postId]);
+    if ($chk->fetchColumn() === 'limited') {
+        throw new RuntimeException('Private (Only me) posts cannot be accessed or removed from the admin panel.');
+    }
     $pdo->prepare('DELETE FROM post_reports WHERE post_id=?')->execute([$postId]);
     $pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$postId]);
 }
@@ -338,7 +493,9 @@ function admin_handle_action(): bool {
                 $entityType = $ctype;
                 if ($ctype === 'post') {
                     if (!in_array($status, ['published', 'hidden', 'archived'], true)) $status = 'published';
-                    $pdo->prepare('UPDATE posts SET content=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([txt('content', 4000), $status, $id]);
+                    $upd = $pdo->prepare("UPDATE posts SET content=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND visibility<>'limited'");
+                    $upd->execute([txt('content', 4000), $status, $id]);
+                    if (!$upd->rowCount()) throw new RuntimeException('Post unavailable or private.');
                 } elseif ($ctype === 'job') {
                     if (!in_array($status, ['open', 'closed', 'paused', 'expired'], true)) $status = 'open';
                     $pdo->prepare('UPDATE jobs SET title=?, organization=?, description=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
@@ -382,7 +539,13 @@ function admin_handle_action(): bool {
                     throw new RuntimeException('Invalid status change.');
                 }
                 $tbl = $map[$ctype][0];
-                $pdo->prepare("UPDATE $tbl SET status=? WHERE id=?")->execute([$nextSt, $id]);
+                if ($ctype === 'post') {
+                    $upd = $pdo->prepare("UPDATE $tbl SET status=? WHERE id=? AND visibility<>'limited'");
+                    $upd->execute([$nextSt, $id]);
+                    if (!$upd->rowCount()) throw new RuntimeException('Post unavailable or private.');
+                } else {
+                    $pdo->prepare("UPDATE $tbl SET status=? WHERE id=?")->execute([$nextSt, $id]);
+                }
                 $flashMsg = ucfirst($ctype) . ' status changed to ' . status_label($nextSt) . '.';
                 break;
             }

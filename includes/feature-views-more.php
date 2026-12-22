@@ -102,9 +102,11 @@ function feature_view_more(string $p, ?array $u): bool {
             <h1>Jobs &amp; internships</h1>
             <p>Explore roles shared across the university network and apply with your one-click Harvard CV.</p>
           </div>
+        <?php if ($u['role'] !== 'admin'): ?>
           <div class="page-head-actions">
             <a class="button small soft" href="<?= url('cv', ['next' => 'jobs']) ?>">Generate CV</a>
           </div>
+        <?php endif; ?>
         </section>
 
         <div class="toolbar">
@@ -198,6 +200,8 @@ function feature_view_more(string $p, ?array $u): bool {
                         <button class="button small danger-outline">Close role</button>
                       </form>
                     <?php endif; ?>
+                  <?php elseif ($u['role'] === 'admin'): ?>
+                    <a class="button small outline" href="<?= url('admin', ['tab' => 'content', 'ctype' => 'job']) ?>">Manage in Admin</a>
                   <?php elseif ($u['status'] !== 'active'): ?>
                     <span class="pill pending">Verify account to apply</span>
                   <?php elseif (!$r['my_application']): ?>
@@ -392,7 +396,7 @@ function feature_view_more(string $p, ?array $u): bool {
           <?php endif; ?>
         </div>
 
-        <?php if ($u['status'] === 'active'): ?>
+        <?php if ($u['status'] === 'active' && $u['role'] !== 'admin'): ?>
           <div class="two-col" style="margin-bottom: 18px;">
             <details class="panel create-box" style="margin-bottom:0;">
               <summary>＋ Post a project proposal</summary>
@@ -411,7 +415,7 @@ function feature_view_more(string $p, ?array $u): bool {
               </form>
             </details>
 
-            <?php if (in_array($u['role'], ['faculty', 'alumni', 'admin'], true)): ?>
+            <?php if (in_array($u['role'], ['faculty', 'alumni'], true)): ?>
               <details class="panel create-box" style="margin-bottom:0;">
                 <summary>＋ Post a research opportunity</summary>
                 <form method="post" class="stack" action="<?= url('research') ?>">
@@ -472,7 +476,9 @@ function feature_view_more(string $p, ?array $u): bool {
                     <?php if (!empty($r['deadline'])): ?><span>Deadline: <?= e($r['deadline']) ?> UTC</span><?php endif; ?>
                   </div>
                   <div class="op-actions">
-                    <?php if ((int)$r['owner_user_id'] === $uid): ?>
+                    <?php if ($u['role'] === 'admin'): ?>
+                      <a class="button small outline" href="<?= url('admin', ['tab' => 'content', 'ctype' => 'research']) ?>">Manage in Admin</a>
+                    <?php elseif ((int)$r['owner_user_id'] === $uid): ?>
                       <a class="button small outline" href="<?= url('applications') ?>">Review applicants</a>
                     <?php elseif (!$r['my_application'] && $r['status'] === 'open' && $u['status'] === 'active'): ?>
                       <a class="button small" href="<?= url('research', ['apply_id' => $r['id']]) ?>">Apply for research</a>
@@ -514,7 +520,9 @@ function feature_view_more(string $p, ?array $u): bool {
                     <div class="progress-track"><div class="progress-fill" style="width:<?= $pct ?>%;"></div></div>
                   </div>
                   <div class="op-actions">
-                    <?php if ((int)$r['owner_user_id'] === $uid): ?>
+                    <?php if ($u['role'] === 'admin'): ?>
+                      <a class="button small outline" href="<?= url('admin', ['tab' => 'content', 'ctype' => 'project']) ?>">Manage in Admin</a>
+                    <?php elseif ((int)$r['owner_user_id'] === $uid): ?>
                       <a class="button small outline" href="<?= url('applications') ?>">Manage join requests</a>
                     <?php elseif (!$r['my_status'] && $r['status'] === 'open' && $u['status'] === 'active'): ?>
                       <a class="button small" href="<?= url('projects', ['apply_id' => $r['id']]) ?>">Request to join</a>
@@ -580,7 +588,7 @@ function feature_view_more(string $p, ?array $u): bool {
           </form>
         </div>
 
-        <?php if ($u['status'] === 'active' && in_array($u['role'], ['faculty', 'alumni', 'admin'], true)): ?>
+        <?php if ($u['status'] === 'active' && in_array($u['role'], ['faculty', 'alumni'], true)): ?>
           <details class="panel create-box">
             <summary>＋ Post a research opportunity</summary>
             <form method="post" class="stack" action="<?= url('research') ?>">
@@ -686,7 +694,7 @@ function feature_view_more(string $p, ?array $u): bool {
           </div>
         </section>
 
-        <?php if ($u['status'] === 'active'): ?>
+        <?php if ($u['status'] === 'active' && $u['role'] !== 'admin'): ?>
           <details class="panel create-box">
             <summary>＋ Start a collaboration project</summary>
             <form method="post" class="stack" action="<?= url('projects') ?>">
@@ -747,7 +755,9 @@ function feature_view_more(string $p, ?array $u): bool {
                 </div>
 
                 <div class="op-actions">
-                  <?php if ((int)$r['owner_user_id'] === $uid): ?>
+                  <?php if ($u['role'] === 'admin'): ?>
+                    <a class="button small outline" href="<?= url('admin', ['tab' => 'content', 'ctype' => 'project']) ?>">Manage in Admin</a>
+                  <?php elseif ((int)$r['owner_user_id'] === $uid): ?>
                     <a class="button small outline" href="<?= url('applications') ?>">Manage join requests</a>
                   <?php elseif (!$r['my_status'] && $r['status'] === 'open' && $u['status'] === 'active'): ?>
                     <details style="flex:1;" <?= $isApplyTarget ? 'open' : '' ?>>
@@ -796,7 +806,7 @@ function feature_view_more(string $p, ?array $u): bool {
           </div>
         </section>
 
-        <?php if ($u['status'] === 'active'): ?>
+        <?php if ($u['status'] === 'active' && $u['role'] !== 'admin'): ?>
           <details class="panel create-box">
             <summary>＋ Propose a new club</summary>
             <form method="post" action="<?= url('clubs') ?>" class="stack">
@@ -847,7 +857,7 @@ function feature_view_more(string $p, ?array $u): bool {
                     </form>
                   <?php endif; ?>
 
-                  <?php if ($r['status'] === 'active' && $u['status'] === 'active'): ?>
+                  <?php if ($r['status'] === 'active' && $u['status'] === 'active' && $u['role'] !== 'admin'): ?>
                     <form method="post" action="<?= url('clubs') ?>">
                       <?= csrf() ?>
                       <input type="hidden" name="id" value="<?= $r['id'] ?>">
@@ -968,23 +978,25 @@ function feature_view_more(string $p, ?array $u): bool {
                 <?php endif; ?>
 
                 <div class="op-actions">
-                  <?php if ($u['status'] === 'active' && !$r['my_status']): ?>
-                    <form method="post" action="<?= url('events') ?>">
-                      <?= csrf() ?>
-                      <input type="hidden" name="op" value="register">
-                      <input type="hidden" name="id" value="<?= $r['id'] ?>">
-                      <button class="button small">Register</button>
-                    </form>
-                  <?php elseif ($r['my_status'] === 'registered' || $r['my_status'] === 'waitlisted'): ?>
-                    <span class="pill <?= $r['my_status'] === 'registered' ? 'active' : 'pending' ?>"><?= e(status_label($r['my_status'])) ?></span>
-                    <form method="post" action="<?= url('events') ?>">
-                      <?= csrf() ?>
-                      <input type="hidden" name="op" value="cancel_registration">
-                      <input type="hidden" name="id" value="<?= $r['id'] ?>">
-                      <button class="button outline small">Cancel registration</button>
-                    </form>
-                  <?php elseif ($r['my_status']): ?>
-                    <span class="pill neutral"><?= e(status_label($r['my_status'])) ?></span>
+                  <?php if ($u['role'] !== 'admin'): ?>
+                    <?php if ($u['status'] === 'active' && !$r['my_status']): ?>
+                      <form method="post" action="<?= url('events') ?>">
+                        <?= csrf() ?>
+                        <input type="hidden" name="op" value="register">
+                        <input type="hidden" name="id" value="<?= $r['id'] ?>">
+                        <button class="button small">Register</button>
+                      </form>
+                    <?php elseif ($r['my_status'] === 'registered' || $r['my_status'] === 'waitlisted'): ?>
+                      <span class="pill <?= $r['my_status'] === 'registered' ? 'active' : 'pending' ?>"><?= e(status_label($r['my_status'])) ?></span>
+                      <form method="post" action="<?= url('events') ?>">
+                        <?= csrf() ?>
+                        <input type="hidden" name="op" value="cancel_registration">
+                        <input type="hidden" name="id" value="<?= $r['id'] ?>">
+                        <button class="button outline small">Cancel registration</button>
+                      </form>
+                    <?php elseif ($r['my_status']): ?>
+                      <span class="pill neutral"><?= e(status_label($r['my_status'])) ?></span>
+                    <?php endif; ?>
                   <?php endif; ?>
 
                   <?php if ((int)$r['created_by_user_id'] === $uid || $u['role'] === 'admin'): ?>
@@ -1007,6 +1019,10 @@ function feature_view_more(string $p, ?array $u): bool {
     // WHATSAPP-STYLE MESSAGES INBOX
     // -------------------------------------------------------------------------
     if ($p === 'messages') {
+        if ($u['role'] === 'admin') {
+            echo '<section class="restricted"><h1>Personal Messaging Disabled</h1><p class="muted">Administrator accounts do not send or receive personal direct messages. Publish campus-wide updates from the Announcements console instead.</p><a class="button" href="' . url('admin', ['tab' => 'controls']) . '#announcements">Open Announcements</a></section>';
+            return true;
+        }
         $cid = (int)($_GET['conversation_id'] ?? 0);
         if ($cid > 0) {
             db()->prepare('INSERT INTO conversation_participants(conversation_id,user_id,last_read_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT (conversation_id,user_id) DO UPDATE SET last_read_at=CURRENT_TIMESTAMP')
@@ -1070,7 +1086,7 @@ function feature_view_more(string $p, ?array $u): bool {
                       AND c.status = 'accepted'
                 ) AS is_connected
             FROM users u
-            WHERE u.status = 'active' AND u.id <> ?
+            WHERE u.status = 'active' AND u.id <> ? AND u.role <> 'admin'
               AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=?))
             ORDER BY is_connected DESC,
                      is_online DESC,
@@ -2055,6 +2071,10 @@ function feature_view_more(string $p, ?array $u): bool {
     // APPLICATIONS & INCOMING REVIEW QUEUES
     // -------------------------------------------------------------------------
     if ($p === 'applications') {
+        if ($u['role'] === 'admin') {
+            echo '<section class="restricted"><h1>Personal Applications Disabled</h1><p class="muted">Administrator accounts oversee opportunities via the Admin Console rather than applying as members.</p><a class="button" href="' . url('admin', ['tab' => 'content']) . '">Manage Content in Admin</a></section>';
+            return true;
+        }
         $jobsQ = db()->prepare('SELECT a.*, j.title, j.organization, j.poster_user_id, u.name AS applicant_name, u.id AS applicant_id FROM job_applications a JOIN jobs j ON j.id = a.job_id JOIN users u ON u.id = a.user_id WHERE a.user_id = ? OR j.poster_user_id = ? ORDER BY a.created_at DESC');
         $jobsQ->execute([$uid, $uid]);
         $jobs = $jobsQ->fetchAll();
@@ -2073,9 +2093,11 @@ function feature_view_more(string $p, ?array $u): bool {
             <h1>Applications &amp; requests</h1>
             <p>Track applications you submitted and review incoming candidates for your postings.</p>
           </div>
+        <?php if ($u['role'] !== 'admin'): ?>
           <div class="page-head-actions">
             <a class="button small soft" href="<?= url('cv', ['next' => 'jobs']) ?>">Generate CV</a>
           </div>
+        <?php endif; ?>
         </section>
 
         <div class="kpi-grid">

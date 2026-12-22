@@ -43,6 +43,9 @@ try {
     if (!$u || $u['status'] !== 'active') {
         msg_json(false, 'Sign in required.', null, 401);
     }
+    if (($u['role'] ?? '') === 'admin') {
+        msg_json(false, 'Messaging is unavailable for administrator accounts.', null, 403);
+    }
     $uid = (int)$u['id'];
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
