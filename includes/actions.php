@@ -19,6 +19,9 @@ function extended_action(string $p): bool {
 
         $intent = (string)($_POST['intent'] ?? 'save');
         if ($intent === 'download') {
+            if ($u['role'] !== 'admin' && uiu_setting('cv_downloads_enabled', '1') !== '1') {
+                throw new RuntimeException('CV downloads are currently disabled by an administrator.');
+            }
             header('Content-Type: application/pdf');
             header('Content-Length: ' . strlen($result['bytes']));
             header('Content-Disposition: attachment; filename="' . $result['filename'] . '"');
@@ -1312,71 +1315,7 @@ function extended_action(string $p): bool {
     }
 
     if ($p === 'admin' && $op) {
-        $u = require_admin();
-        $target = (int)($_POST['id'] ?? 0);
-        $pdo = db();
-        $pdo->beginTransaction();
-        try {
-            if ($op === 'verify' || $op === 'reject_verification') {
-                $status = $op === 'verify' ? 'active' : 'rejected';
-                $pdo->prepare("UPDATE users SET status=? WHERE id=? AND status='pending_verification'")->execute([$status, $target]);
-                $pdo->prepare("UPDATE user_verifications SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,decision_note=? WHERE user_id=? AND kind='initial' AND status='pending'")
-                    ->execute([$op === 'verify' ? 'approved' : 'rejected', $u['id'], txt('reason', 1000, false), $target]);
-            } elseif ($op === 'suspend') {
-                txt('reason', 1000);
-                $pdo->prepare("UPDATE users SET status='suspended' WHERE id=? AND role<>'admin'")->execute([$target]);
-                foreach (['jobs' => 'poster_user_id', 'research_opportunities' => 'owner_user_id', 'projects' => 'owner_user_id'] as $t => $col) {
-                    $pdo->prepare("UPDATE $t SET status='paused' WHERE $col=? AND status='open'")->execute([$target]);
-                }
-            } elseif ($op === 'restore') {
-                $pdo->prepare("UPDATE users SET status='active' WHERE id=? AND status='suspended' AND role<>'admin'")->execute([$target]);
-                foreach (['jobs' => 'poster_user_id', 'research_opportunities' => 'owner_user_id', 'projects' => 'owner_user_id'] as $t => $col) {
-                    $pdo->prepare("UPDATE $t SET status='open' WHERE $col=? AND status='paused'")->execute([$target]);
-                }
-            } elseif ($op === 'approve_upgrade') {
-                $s = $pdo->prepare("SELECT user_id,graduation_year FROM user_verifications WHERE id=? AND kind='alumni_upgrade' AND status='pending' FOR UPDATE");
-                $s->execute([$target]);
-                $row = $s->fetch();
-                if (!$row) {
-                    throw new RuntimeException('Transition request is no longer pending.');
-                }
-                $uid = (int)$row['user_id'];
-                $pdo->prepare("UPDATE users SET role='alumni' WHERE id=? AND role='student' AND status='active'")->execute([$uid]);
-                $pdo->prepare('INSERT INTO alumni_profiles(user_id,graduation_year) VALUES(?,?) ON CONFLICT (user_id) DO NOTHING')->execute([$uid, $row['graduation_year']]);
-                $pdo->prepare("UPDATE user_verifications SET status='approved',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$u['id'], $target]);
-            } elseif ($op === 'moderate_report') {
-                $report = (int)($_POST['report_id'] ?? 0);
-                $decision = $_POST['decision'] ?? 'dismissed';
-                if (!in_array($decision, ['dismissed', 'resolved_action_taken'], true)) {
-                    throw new RuntimeException('Invalid moderation decision.');
-                }
-                $q = $pdo->prepare("SELECT post_id FROM post_reports WHERE id=? AND status IN ('open','under_review')");
-                $q->execute([$report]);
-                $post = $q->fetchColumn();
-                if ($post === false) {
-                    throw new RuntimeException('Report is no longer open.');
-                }
-                if ($decision === 'resolved_action_taken') {
-                    $pdo->prepare("UPDATE posts SET status='hidden' WHERE id=?")->execute([$post]);
-                }
-                $pdo->prepare('UPDATE post_reports SET status=?,reviewer_id=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$decision, $u['id'], $report]);
-                $target = $report;
-            } elseif ($op === 'notice') {
-                $pdo->prepare('INSERT INTO university_notices(author_user_id,title,content,category,published_at,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)')
-                    ->execute([$u['id'], txt('title', 180), txt('content', 5000), txt('category', 80, false)]);
-            } else {
-                throw new RuntimeException('Unsupported admin action.');
-            }
-            log_action('admin_' . $op, $op === 'moderate_report' ? 'report' : 'user', $target ?: null);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
-        flash('Administrative decision recorded.');
-        go('admin');
+        return admin_handle_action();
     }
 
     return false;

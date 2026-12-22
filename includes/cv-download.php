@@ -2,6 +2,11 @@
 declare(strict_types=1);
 
 $u = require_login(true);
+require_once __DIR__ . '/admin-actions.php';
+if ($u['role'] !== 'admin' && uiu_setting('cv_downloads_enabled', '1') !== '1') {
+    http_response_code(403);
+    exit('CV downloads are currently disabled by an administrator.');
+}
 
 if (($_GET['format'] ?? '') === 'pdf') {
     require_once __DIR__ . '/harvard-cv.php';

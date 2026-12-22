@@ -1,5 +1,6 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/includes/admin-actions.php';
 require __DIR__ . '/includes/actions.php';
 
 $page = $_GET['page'] ?? 'home';
@@ -46,6 +47,9 @@ function handle_action(string $p): void {
     }
     switch ($p) {
         case 'register':
+            if (uiu_setting('allow_registration', '1') !== '1') {
+                throw new RuntimeException('New registrations are currently paused by an administrator.');
+            }
             $name = txt('name', 120);
             $email = filter_var(txt('email', 190), FILTER_VALIDATE_EMAIL);
             if (!$email) {
@@ -350,23 +354,8 @@ function handle_action(string $p): void {
             go('messages');
 
         case 'admin':
-            $u = require_admin();
-            $id = (int)($_POST['id'] ?? 0);
-            $op = $_POST['op'] ?? '';
-            if ($op === 'activate') {
-                db()->prepare("UPDATE users SET status='active' WHERE id=? AND status='pending_verification'")->execute([$id]);
-            } elseif ($op === 'suspend') {
-                db()->prepare("UPDATE users SET status='suspended' WHERE id=?")->execute([$id]);
-                foreach (['jobs' => 'poster_user_id', 'research_opportunities' => 'owner_user_id', 'projects' => 'owner_user_id'] as $t => $col) {
-                    db()->prepare("UPDATE $t SET status='paused' WHERE $col=? AND status='open'")->execute([$id]);
-                }
-            } elseif ($op === 'notice') {
-                db()->prepare('INSERT INTO university_notices(author_user_id,title,content,category,published_at,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)')
-                    ->execute([$u['id'], txt('title', 180), txt('content', 5000), txt('category', 80, false)]);
-            }
-            log_action('admin_' . $op, 'user', $id ?: null);
-            flash('Administrative action completed.');
-            go('admin');
+            admin_handle_action();
+            return;
     }
 }
 
@@ -442,7 +431,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=45">
+  <link rel="stylesheet" href="assets/css/app.css?v=46">
 </head>
 <?php $hasActiveChat = ($page === 'messages' && ((int)($_GET['conversation_id'] ?? $_GET['id'] ?? 0) > 0)); ?>
 <body class="page-<?= e($page) ?><?= $hasActiveChat ? ' has-active-chat' : '' ?>">
@@ -879,6 +868,13 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
     </div>
   </section>
   <main class="shell">
+    <?php $siteBanner = trim(uiu_setting('site_banner_text', '')); ?>
+    <?php if ($siteBanner !== ''): ?>
+      <div class="adm-site-banner" role="note">
+        <span class="adm-site-banner-dot" aria-hidden="true"></span>
+        <span><?= e($siteBanner) ?></span>
+      </div>
+    <?php endif; ?>
     <?php if ($notice): ?>
       <div class="flash <?= e($notice['type']) ?>" role="status"><?= e($notice['message']) ?></div>
     <?php endif; ?>
