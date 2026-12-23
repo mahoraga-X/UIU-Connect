@@ -485,7 +485,7 @@ $searchPrefill = $page === 'network' ? trim((string)($_GET['q'] ?? '')) : '';
   <link rel="icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="shortcut icon" type="image/svg+xml" href="assets/img/uiu-connect-logo.svg?v=2">
   <link rel="apple-touch-icon" href="assets/img/uiu-connect-logo.svg?v=2">
-  <link rel="stylesheet" href="assets/css/app.css?v=49">
+  <link rel="stylesheet" href="assets/css/app.css?v=50">
 </head>
 <?php $hasActiveChat = ($page === 'messages' && ((int)($_GET['conversation_id'] ?? $_GET['id'] ?? 0) > 0)); ?>
 <body class="page-<?= e($page) ?><?= $hasActiveChat ? ' has-active-chat' : '' ?>">

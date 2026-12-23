@@ -6793,5 +6793,56 @@ html.uiu-intro-active .mobile-bottom-dock {
   display: none !important;
 }
 
+.al-sidebar-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.al-sidebar-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.al-cover-banner {
+  position: relative;
+  height: 138px;
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(520px 180px at 16% 24%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 62%),
+    linear-gradient(125deg, color-mix(in srgb, var(--accent) 13%, var(--surface)) 0%, var(--surface-2, var(--surface)) 60%, color-mix(in srgb, var(--ink) 6%, var(--surface)) 100%);
+  overflow: hidden;
+}
+
+.al-cover-caption {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f8fafc;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="light"] .al-cover-banner:not(.has-cover) .al-cover-caption {
+  color: var(--ink);
+  text-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .al-cover-banner {
+    height: 112px;
+  }
+}
+
 
 

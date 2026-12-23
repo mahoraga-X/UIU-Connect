@@ -2354,7 +2354,23 @@ function feature_view(string $p, ?array $u): bool {
                           <?= field('Location', 'location', (string)($prof['location'] ?? ''), 'text', 'placeholder="Boston, MA"') ?>
                           <?= field('Graduation year', 'graduation_year', (string)($prof['graduation_year'] ?? ''), 'number', 'min="1950" max="2100"') ?>
                         </div>
-                      <?php elseif ($role === 'faculty'): ?>
+                      <?php elseif ($role === 'alumni'): ?>
+                <label>Who can view my email &amp; phone
+                  <select name="contact_visibility">
+                    <option value="signed_in_users" <?= ($prof['contact_visibility'] ?? '') === 'signed_in_users' ? 'selected' : '' ?>>Signed-in university members</option>
+                    <option value="connections_only" <?= ($prof['contact_visibility'] ?? 'connections_only') === 'connections_only' ? 'selected' : '' ?>>Connected people only</option>
+                    <option value="only_me" <?= ($prof['contact_visibility'] ?? '') === 'only_me' ? 'selected' : '' ?>>Only me (Private)</option>
+                  </select>
+                </label>
+                <label>Profile posts visibility
+                  <select name="posts_visibility">
+                    <option value="signed_in_users" <?= ($prof['posts_visibility'] ?? 'signed_in_users') === 'signed_in_users' ? 'selected' : '' ?>>Follow per-post audience</option>
+                    <option value="connections_only" <?= ($prof['posts_visibility'] ?? '') === 'connections_only' ? 'selected' : '' ?>>Connections only</option>
+                    <option value="only_me" <?= ($prof['posts_visibility'] ?? '') === 'only_me' ? 'selected' : '' ?>>Only me (Private)</option>
+                  </select>
+                </label>
+                <?= field('Phone (contact number)', 'phone', (string)($prof['phone'] ?? ''), 'text', 'maxlength="40" placeholder="+880 1XXX-XXXXXX"') ?>
+              <?php elseif ($role === 'faculty'): ?>
                         <div class="form-grid">
                           <?= field('Designation', 'designation', (string)($prof['designation'] ?? ''), 'text', 'placeholder="Associate Professor"') ?>
                           <label>Research supervision
@@ -2632,6 +2648,7 @@ function feature_view(string $p, ?array $u): bool {
         }
         require_once __DIR__ . '/harvard-cv.php';
         require_once __DIR__ . '/connection-service.php';
+        ensure_alumni_profile_columns(db());
         $uid = (int)$u['id'];
         $data = load_portfolio_data($uid);
         $owner = $data['user'];
@@ -2737,6 +2754,22 @@ function feature_view(string $p, ?array $u): bool {
                   <span>Allow verified alumni &amp; faculty to download my CV PDF</span>
                   <input type="checkbox" name="cv_download_allowed" <?= !empty($prof['cv_download_allowed']) ? 'checked' : '' ?>>
                 </label>
+              <?php elseif ($role === 'alumni'): ?>
+                <label>Who can view my email &amp; phone
+                  <select name="contact_visibility">
+                    <option value="signed_in_users" <?= ($prof['contact_visibility'] ?? '') === 'signed_in_users' ? 'selected' : '' ?>>Signed-in university members</option>
+                    <option value="connections_only" <?= ($prof['contact_visibility'] ?? 'connections_only') === 'connections_only' ? 'selected' : '' ?>>Connected people only</option>
+                    <option value="only_me" <?= ($prof['contact_visibility'] ?? '') === 'only_me' ? 'selected' : '' ?>>Only me (Private)</option>
+                  </select>
+                </label>
+                <label>Profile posts visibility
+                  <select name="posts_visibility">
+                    <option value="signed_in_users" <?= ($prof['posts_visibility'] ?? 'signed_in_users') === 'signed_in_users' ? 'selected' : '' ?>>Follow per-post audience</option>
+                    <option value="connections_only" <?= ($prof['posts_visibility'] ?? '') === 'connections_only' ? 'selected' : '' ?>>Connections only</option>
+                    <option value="only_me" <?= ($prof['posts_visibility'] ?? '') === 'only_me' ? 'selected' : '' ?>>Only me (Private)</option>
+                  </select>
+                </label>
+                <?= field('Phone (contact number)', 'phone', (string)($prof['phone'] ?? ''), 'text', 'maxlength="40" placeholder="+880 1XXX-XXXXXX"') ?>
               <?php elseif ($role === 'faculty'): ?>
                 <label>Research supervision status
                   <select name="research_availability">

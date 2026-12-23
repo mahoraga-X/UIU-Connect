@@ -81,7 +81,7 @@ function extended_action(string $p): bool {
         $bio = txt('bio', 3000, false);
         db()->prepare("UPDATE $table SET bio = ? WHERE user_id = ?")->execute([$bio ?: null, $u['id']]);
         flash('Bio updated.');
-        go('profile', ['tab' => $u['role'] === 'alumni' ? 'overview' : 'about']);
+        go('profile', ['tab' => 'about']);
     }
 
     if ($p === 'profile' && $op === 'alumni_privacy') {
@@ -163,11 +163,7 @@ function extended_action(string $p): bool {
         if ($p === 'settings' || ($_POST['return_to'] ?? '') === 'settings') {
             go('settings');
         }
-        $pwRet = (string)($_POST['return_tab'] ?? ($u['role'] === 'alumni' ? 'account' : 'cv'));
-        if (!in_array($pwRet, ['cv', 'account'], true)) {
-            $pwRet = 'cv';
-        }
-        go('profile', ['tab' => $pwRet]);
+        go('profile', ['tab' => 'cv']);
     }
 
     if ($p === 'settings') {
@@ -193,6 +189,19 @@ function extended_action(string $p): bool {
                 }
                 db()->prepare('UPDATE student_profiles SET visibility=?,research_availability=?,cv_visibility=?,cv_download_allowed=? WHERE user_id=?')
                     ->execute([$vis, $resAvail, $cvVis, isset($_POST['cv_download_allowed']) ? '1' : '0', $u['id']]);
+            } elseif ($u['role'] === 'alumni') {
+                ensure_alumni_profile_columns(db());
+                $contactVis = (string)($_POST['contact_visibility'] ?? 'connections_only');
+                if (!in_array($contactVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+                    $contactVis = 'connections_only';
+                }
+                $postsVis = (string)($_POST['posts_visibility'] ?? 'signed_in_users');
+                if (!in_array($postsVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+                    $postsVis = 'signed_in_users';
+                }
+                $phone = txt('phone', 40, false) ?: null;
+                db()->prepare('INSERT INTO alumni_profiles(user_id,contact_visibility,posts_visibility,phone) VALUES(?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET contact_visibility=EXCLUDED.contact_visibility,posts_visibility=EXCLUDED.posts_visibility,phone=EXCLUDED.phone')
+                    ->execute([$u['id'], $contactVis, $postsVis, $phone]);
             } elseif ($u['role'] === 'faculty') {
                 $resAvail = (string)($_POST['research_availability'] ?? 'limited');
                 if (!in_array($resAvail, ['accepting', 'limited', 'not_accepting'], true)) {
@@ -295,7 +304,7 @@ function extended_action(string $p): bool {
             go('cv');
         }
         $returnTab = (string)($_POST['return_tab'] ?? 'about');
-        if (!in_array($returnTab, ['about', 'activity', 'projects', 'cv', 'achievements', 'edit', 'overview'], true)) {
+        if (!in_array($returnTab, ['about', 'activity', 'posts', 'projects', 'cv', 'achievements', 'edit', 'opportunities', 'connections'], true)) {
             $returnTab = 'about';
         }
         go('profile', ['tab' => $returnTab]);
@@ -326,7 +335,7 @@ function extended_action(string $p): bool {
         }
         flash('Portfolio item removed.');
         $returnTab = (string)($_POST['return_tab'] ?? 'about');
-        if (!in_array($returnTab, ['about', 'activity', 'projects', 'cv', 'achievements', 'edit', 'overview'], true)) {
+        if (!in_array($returnTab, ['about', 'activity', 'posts', 'projects', 'cv', 'achievements', 'edit', 'opportunities', 'connections'], true)) {
             $returnTab = 'about';
         }
         go('profile', ['tab' => $returnTab]);
