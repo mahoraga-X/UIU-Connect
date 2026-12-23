@@ -304,23 +304,36 @@ function feature_view(string $p, ?array $u): bool {
                 p.user_id = ?
                 OR (? = 1 AND p.visibility IN ('signed_in_users', 'connections_only'))
                 OR (? = 0 AND (
-                  p.visibility = 'signed_in_users'
-                  OR (
-                    p.visibility = 'connections_only'
-                    AND (
-                      u.role = 'admin'
-                      OR EXISTS(
-                        SELECT 1 FROM connections c
-                        WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
-                          AND c.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
-                          AND c.status = 'accepted'
+                  (u.role <> 'alumni' OR COALESCE(ap.posts_visibility, 'signed_in_users') <> 'only_me')
+                  AND (
+                    u.role <> 'alumni'
+                    OR COALESCE(ap.posts_visibility, 'signed_in_users') = 'signed_in_users'
+                    OR EXISTS(
+                      SELECT 1 FROM connections cx
+                      WHERE cx.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
+                        AND cx.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
+                        AND cx.status = 'accepted'
+                    )
+                  )
+                  AND (
+                    p.visibility = 'signed_in_users'
+                    OR (
+                      p.visibility = 'connections_only'
+                      AND (
+                        u.role = 'admin'
+                        OR EXISTS(
+                          SELECT 1 FROM connections c
+                          WHERE c.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
+                            AND c.user_high_id = GREATEST(CAST(? AS BIGINT), p.user_id)
+                            AND c.status = 'accepted'
+                        )
                       )
                     )
                   )
                 ))
               )
             LIMIT 1");
-        $pq->execute([$uid, $uid, $postId, $uid, $viewerIsAdmin ? 1 : 0, $viewerIsAdmin ? 1 : 0, $uid, $uid]);
+        $pq->execute([$uid, $uid, $postId, $uid, $viewerIsAdmin ? 1 : 0, $viewerIsAdmin ? 1 : 0, $uid, $uid, $uid, $uid]);
         $r = $pq->fetch();
         if (!$r) {
             http_response_code(404);
@@ -416,6 +429,7 @@ function feature_view(string $p, ?array $u): bool {
                     OR (? = 1 AND p.visibility IN ('signed_in_users', 'connections_only'))
                     OR (? = 0 AND (
                       p.visibility IN ('signed_in_users', 'connections_only')
+                      AND (u.role <> 'alumni' OR COALESCE(ap.posts_visibility, 'signed_in_users') <> 'only_me')
                       AND (
                         u.role = 'admin'
                         OR EXISTS(
@@ -1189,9 +1203,15 @@ function feature_view(string $p, ?array $u): bool {
         }
         $roleChk = db()->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
         $roleChk->execute([$targetId]);
-        if ($roleChk->fetchColumn() === 'admin') {
+        $targetRole = $roleChk->fetchColumn();
+        if ($targetRole === 'admin') {
             require_once __DIR__ . '/admin-profile-view.php';
             render_admin_profile_workspace($u, $targetId);
+            return true;
+        }
+        if ($targetRole === 'alumni') {
+            require_once __DIR__ . '/alumni-profile-view.php';
+            render_alumni_profile($u, $targetId);
             return true;
         }
         require_once __DIR__ . '/harvard-cv.php';

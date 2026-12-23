@@ -81,7 +81,63 @@ function extended_action(string $p): bool {
         $bio = txt('bio', 3000, false);
         db()->prepare("UPDATE $table SET bio = ? WHERE user_id = ?")->execute([$bio ?: null, $u['id']]);
         flash('Bio updated.');
-        go('profile', ['tab' => 'about']);
+        go('profile', ['tab' => $u['role'] === 'alumni' ? 'overview' : 'about']);
+    }
+
+    if ($p === 'profile' && $op === 'alumni_privacy') {
+        $u = require_login();
+        if ($u['role'] !== 'alumni') {
+            throw new RuntimeException('Alumni access required.');
+        }
+        ensure_alumni_profile_columns(db());
+        $connVis = (string)($_POST['connections_visibility'] ?? 'connected_people');
+        if (!in_array($connVis, ['connections_of_connections', 'connected_people', 'only_me'], true)) {
+            $connVis = 'connected_people';
+        }
+        $contactVis = (string)($_POST['contact_visibility'] ?? 'connections_only');
+        if (!in_array($contactVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+            $contactVis = 'connections_only';
+        }
+        $postsVis = (string)($_POST['posts_visibility'] ?? 'signed_in_users');
+        if (!in_array($postsVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+            $postsVis = 'signed_in_users';
+        }
+        db()->prepare('UPDATE users SET connections_visibility=? WHERE id=?')->execute([$connVis, $u['id']]);
+        db()->prepare('INSERT INTO alumni_profiles(user_id, contact_visibility, posts_visibility) VALUES(?,?,?) ON CONFLICT (user_id) DO UPDATE SET contact_visibility=EXCLUDED.contact_visibility, posts_visibility=EXCLUDED.posts_visibility')
+            ->execute([$u['id'], $contactVis, $postsVis]);
+        flash('Alumni privacy settings updated.');
+        go('profile', ['tab' => 'account']);
+    }
+
+    if ($p === 'profile' && $op === 'mentor_decision') {
+        $u = require_login(true);
+        $decision = (string)($_POST['decision'] ?? '');
+        if (!in_array($decision, ['accepted', 'declined'], true)) {
+            throw new RuntimeException('Invalid mentorship decision.');
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $iq = $pdo->prepare("SELECT pmi.id, pmi.project_id, p.title, p.owner_user_id FROM project_mentor_invites pmi JOIN projects p ON p.id=pmi.project_id WHERE pmi.id=? AND pmi.mentor_user_id=? AND pmi.status='pending' FOR UPDATE");
+            $iq->execute([$id, $u['id']]);
+            $inv = $iq->fetch();
+            if (!$inv) {
+                throw new RuntimeException('Mentorship invite is no longer pending.');
+            }
+            $pdo->prepare("UPDATE project_mentor_invites SET status=?, responded_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$decision, $id]);
+            if ($decision === 'accepted') {
+                $pdo->prepare("UPDATE projects SET mentor_user_id=? WHERE id=? AND mentor_user_id IS NULL")->execute([$u['id'], (int)$inv['project_id']]);
+            }
+            $pdo->commit();
+            notify((int)$inv['owner_user_id'], $u['role'] . '_interaction', $u['name'] . ' ' . $decision . ' your project mentorship invite for "' . $inv['title'] . '".', 'project', (int)$inv['project_id'], (int)$u['id'], '?page=projects');
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        flash($decision === 'accepted' ? 'Mentorship invitation accepted.' : 'Mentorship invitation declined.');
+        go('profile', ['tab' => 'opportunities']);
     }
 
     if (in_array($p, ['profile', 'settings'], true) && $op === 'password_change') {
@@ -107,7 +163,11 @@ function extended_action(string $p): bool {
         if ($p === 'settings' || ($_POST['return_to'] ?? '') === 'settings') {
             go('settings');
         }
-        go('profile', ['tab' => 'cv']);
+        $pwRet = (string)($_POST['return_tab'] ?? ($u['role'] === 'alumni' ? 'account' : 'cv'));
+        if (!in_array($pwRet, ['cv', 'account'], true)) {
+            $pwRet = 'cv';
+        }
+        go('profile', ['tab' => $pwRet]);
     }
 
     if ($p === 'settings') {
@@ -235,7 +295,7 @@ function extended_action(string $p): bool {
             go('cv');
         }
         $returnTab = (string)($_POST['return_tab'] ?? 'about');
-        if (!in_array($returnTab, ['about', 'activity', 'projects', 'cv', 'achievements', 'edit'], true)) {
+        if (!in_array($returnTab, ['about', 'activity', 'projects', 'cv', 'achievements', 'edit', 'overview'], true)) {
             $returnTab = 'about';
         }
         go('profile', ['tab' => $returnTab]);
@@ -266,7 +326,7 @@ function extended_action(string $p): bool {
         }
         flash('Portfolio item removed.');
         $returnTab = (string)($_POST['return_tab'] ?? 'about');
-        if (!in_array($returnTab, ['about', 'activity', 'projects', 'cv', 'achievements', 'edit'], true)) {
+        if (!in_array($returnTab, ['about', 'activity', 'projects', 'cv', 'achievements', 'edit', 'overview'], true)) {
             $returnTab = 'about';
         }
         go('profile', ['tab' => $returnTab]);
@@ -514,7 +574,8 @@ function extended_action(string $p): bool {
         }
         $returnTo = (string)($_POST['return_to'] ?? '');
         if ($returnTo === 'profile') {
-            go('profile', ['id' => (int)($_POST['profile_id'] ?? $u['id']), 'tab' => 'activity']);
+            $pRetTab = $u['role'] === 'alumni' ? 'posts' : 'activity';
+            go('profile', ['id' => (int)($_POST['profile_id'] ?? $u['id']), 'tab' => $pRetTab]);
         }
         if ($returnTo === 'settings') {
             go('settings');

@@ -126,6 +126,28 @@ if ($adminPhotoId && $adminPhotoId > 0) {
     serve_stored_media((string)($apQ->fetchColumn() ?: ''), 'profile');
 }
 
+$profilePhotoId = filter_input(INPUT_GET, 'profile_photo', FILTER_VALIDATE_INT);
+$profileCoverId = filter_input(INPUT_GET, 'profile_cover', FILTER_VALIDATE_INT);
+if (($profilePhotoId && $profilePhotoId > 0) || ($profileCoverId && $profileCoverId > 0)) {
+    $u = me();
+    if (!$u) {
+        http_response_code(403);
+        exit;
+    }
+    $col = $profileCoverId ? 'cover_path' : 'photo_path';
+    $pid = $profileCoverId ?: $profilePhotoId;
+    $pmQ = db()->prepare("SELECT COALESCE(
+            CASE u.role
+                WHEN 'student' THEN (SELECT sp.$col FROM student_profiles sp WHERE sp.user_id = u.id LIMIT 1)
+                WHEN 'alumni' THEN (SELECT ap.$col FROM alumni_profiles ap WHERE ap.user_id = u.id LIMIT 1)
+                WHEN 'faculty' THEN (SELECT fp.$col FROM faculty_profiles fp WHERE fp.user_id = u.id LIMIT 1)
+                ELSE NULL
+            END, ''
+        ) FROM users u WHERE u.id = ? AND (u.status = 'active' OR u.id = ?) LIMIT 1");
+    $pmQ->execute([$pid, (int)$u['id']]);
+    serve_stored_media((string)($pmQ->fetchColumn() ?: ''), 'profile');
+}
+
 $postId = filter_input(INPUT_GET, 'post', FILTER_VALIDATE_INT);
 if (!$postId || $postId < 1) {
     http_response_code(404);
