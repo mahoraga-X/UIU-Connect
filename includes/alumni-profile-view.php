@@ -269,7 +269,7 @@ function render_alumni_profile(array $viewer, int $targetId): void {
             <div class="al-card-head">
               <h2>About</h2>
               <?php if ($isOwner): ?>
-                <button id="edit-bio-btn" type="button" class="link-button">Edit</button>
+                <button id="edit-bio-btn" type="button" class="link-button" data-empty-rewrite="1">Edit</button>
               <?php endif; ?>
             </div>
             <p id="bio-display" class="up-bio-text">
@@ -279,7 +279,7 @@ function render_alumni_profile(array $viewer, int $targetId): void {
               <form id="bio-editor" method="post" action="<?= url('profile') ?>" hidden class="stack">
                 <?= csrf() ?>
                 <input type="hidden" name="op" value="update_bio">
-                <textarea id="bio-textarea" name="bio" rows="3" maxlength="3000"><?= e((string)($prof['bio'] ?? '')) ?></textarea>
+                <textarea id="bio-textarea" name="bio" rows="3" maxlength="3000" placeholder="Write a new bio..."></textarea>
                 <div class="inline-form">
                   <button id="cancel-bio-btn" type="button" class="button small outline">Cancel</button>
                   <button type="submit" class="button small">Save</button>

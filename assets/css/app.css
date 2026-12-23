@@ -6788,5 +6788,10 @@ html.uiu-intro-active .mobile-bottom-dock {
   }
 }
 
+#bio-editor[hidden],
+.stack[hidden] {
+  display: none !important;
+}
+
 
 

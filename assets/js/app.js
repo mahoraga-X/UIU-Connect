@@ -353,6 +353,9 @@ const bioTextarea = document.getElementById('bio-textarea');
 const cancelBioBtn = document.getElementById('cancel-bio-btn');
 if (editBioBtn && bioDisplay && bioEditor && bioTextarea && cancelBioBtn) {
   editBioBtn.addEventListener('click', () => {
+    if (editBioBtn.dataset.emptyRewrite === '1') {
+      bioTextarea.value = '';
+    }
     bioDisplay.hidden = true;
     bioEditor.hidden = false;
     editBioBtn.hidden = true;
