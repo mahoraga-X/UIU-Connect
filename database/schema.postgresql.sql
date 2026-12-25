@@ -634,3 +634,11 @@ ALTER TABLE alumni_profiles ADD COLUMN IF NOT EXISTS contact_visibility VARCHAR(
 ALTER TABLE alumni_profiles ADD COLUMN IF NOT EXISTS posts_visibility VARCHAR(30) NOT NULL DEFAULT 'signed_in_users';
 ALTER TABLE alumni_profiles ADD COLUMN IF NOT EXISTS x_url VARCHAR(500) NULL;
 ALTER TABLE alumni_profiles ADD COLUMN IF NOT EXISTS facebook_url VARCHAR(500) NULL;
+
+ALTER TABLE faculty_profiles ALTER COLUMN photo_path TYPE TEXT;
+ALTER TABLE faculty_profiles ALTER COLUMN cover_path TYPE TEXT;
+ALTER TABLE faculty_profiles ADD COLUMN IF NOT EXISTS phone VARCHAR(40) NULL;
+ALTER TABLE faculty_profiles ADD COLUMN IF NOT EXISTS contact_visibility VARCHAR(30) NOT NULL DEFAULT 'connections_only';
+ALTER TABLE faculty_profiles ADD COLUMN IF NOT EXISTS posts_visibility VARCHAR(30) NOT NULL DEFAULT 'signed_in_users';
+ALTER TABLE faculty_profiles ADD COLUMN IF NOT EXISTS x_url VARCHAR(500) NULL;
+ALTER TABLE faculty_profiles ADD COLUMN IF NOT EXISTS facebook_url VARCHAR(500) NULL;

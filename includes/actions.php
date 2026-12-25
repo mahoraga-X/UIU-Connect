@@ -140,6 +140,31 @@ function extended_action(string $p): bool {
         go('profile', ['tab' => 'opportunities']);
     }
 
+    if ($p === 'profile' && $op === 'faculty_privacy') {
+        $u = require_login();
+        if ($u['role'] !== 'faculty') {
+            throw new RuntimeException('Faculty access required.');
+        }
+        ensure_faculty_profile_columns(db());
+        $connVis = (string)($_POST['connections_visibility'] ?? 'connected_people');
+        if (!in_array($connVis, ['connections_of_connections', 'connected_people', 'only_me'], true)) {
+            $connVis = 'connected_people';
+        }
+        $contactVis = (string)($_POST['contact_visibility'] ?? 'connections_only');
+        if (!in_array($contactVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+            $contactVis = 'connections_only';
+        }
+        $postsVis = (string)($_POST['posts_visibility'] ?? 'signed_in_users');
+        if (!in_array($postsVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+            $postsVis = 'signed_in_users';
+        }
+        db()->prepare('UPDATE users SET connections_visibility=? WHERE id=?')->execute([$connVis, $u['id']]);
+        db()->prepare('INSERT INTO faculty_profiles(user_id, contact_visibility, posts_visibility) VALUES(?,?,?) ON CONFLICT (user_id) DO UPDATE SET contact_visibility=EXCLUDED.contact_visibility, posts_visibility=EXCLUDED.posts_visibility')
+            ->execute([$u['id'], $contactVis, $postsVis]);
+        flash('Faculty privacy settings updated.');
+        go('profile', ['tab' => 'account']);
+    }
+
     if (in_array($p, ['profile', 'settings'], true) && $op === 'password_change') {
         $u = require_login();
         $q = db()->prepare('SELECT password_hash FROM users WHERE id=?');
@@ -163,7 +188,11 @@ function extended_action(string $p): bool {
         if ($p === 'settings' || ($_POST['return_to'] ?? '') === 'settings') {
             go('settings');
         }
-        go('profile', ['tab' => 'cv']);
+        $pwRet = (string)($_POST['return_tab'] ?? ($u['role'] === 'faculty' ? 'account' : 'cv'));
+        if (!in_array($pwRet, ['cv', 'account'], true)) {
+            $pwRet = 'cv';
+        }
+        go('profile', ['tab' => $pwRet]);
     }
 
     if ($p === 'settings') {
@@ -203,11 +232,22 @@ function extended_action(string $p): bool {
                 db()->prepare('INSERT INTO alumni_profiles(user_id,contact_visibility,posts_visibility,phone) VALUES(?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET contact_visibility=EXCLUDED.contact_visibility,posts_visibility=EXCLUDED.posts_visibility,phone=EXCLUDED.phone')
                     ->execute([$u['id'], $contactVis, $postsVis, $phone]);
             } elseif ($u['role'] === 'faculty') {
+                ensure_faculty_profile_columns(db());
                 $resAvail = (string)($_POST['research_availability'] ?? 'limited');
                 if (!in_array($resAvail, ['accepting', 'limited', 'not_accepting'], true)) {
                     $resAvail = 'limited';
                 }
-                db()->prepare('UPDATE faculty_profiles SET research_availability=? WHERE user_id=?')->execute([$resAvail, $u['id']]);
+                $contactVis = (string)($_POST['contact_visibility'] ?? 'connections_only');
+                if (!in_array($contactVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+                    $contactVis = 'connections_only';
+                }
+                $postsVis = (string)($_POST['posts_visibility'] ?? 'signed_in_users');
+                if (!in_array($postsVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+                    $postsVis = 'signed_in_users';
+                }
+                $phone = txt('phone', 40, false) ?: null;
+                db()->prepare('INSERT INTO faculty_profiles(user_id,research_availability,contact_visibility,posts_visibility,phone) VALUES(?,?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET research_availability=EXCLUDED.research_availability,contact_visibility=EXCLUDED.contact_visibility,posts_visibility=EXCLUDED.posts_visibility,phone=EXCLUDED.phone')
+                    ->execute([$u['id'], $resAvail, $contactVis, $postsVis, $phone]);
             }
             flash('Settings and privacy preferences saved.');
             go('settings');
@@ -583,7 +623,7 @@ function extended_action(string $p): bool {
         }
         $returnTo = (string)($_POST['return_to'] ?? '');
         if ($returnTo === 'profile') {
-            $pRetTab = $u['role'] === 'alumni' ? 'posts' : 'activity';
+            $pRetTab = in_array($u['role'], ['alumni', 'faculty'], true) ? 'posts' : 'activity';
             go('profile', ['id' => (int)($_POST['profile_id'] ?? $u['id']), 'tab' => $pRetTab]);
         }
         if ($returnTo === 'settings') {

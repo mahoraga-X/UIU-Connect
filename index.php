@@ -2,6 +2,7 @@
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/admin-actions.php';
 require __DIR__ . '/includes/alumni-profile-service.php';
+require __DIR__ . '/includes/faculty-profile-service.php';
 require __DIR__ . '/includes/actions.php';
 
 $page = $_GET['page'] ?? 'home';
@@ -248,12 +249,54 @@ function handle_action(string $p): void {
                             $postsVis,
                         ]);
                 } elseif ($u['role'] === 'faculty') {
+                    ensure_faculty_profile_columns(db());
+                    $newName = txt('name', 120, false);
+                    if ($newName !== '') {
+                        db()->prepare('UPDATE users SET name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')->execute([$newName, $u['id']]);
+                        $_SESSION['user']['name'] = $newName;
+                    }
+                    $curQ = db()->prepare('SELECT photo_path, cover_path FROM faculty_profiles WHERE user_id=? LIMIT 1');
+                    $curQ->execute([$u['id']]);
+                    $curMedia = $curQ->fetch() ?: ['photo_path' => null, 'cover_path' => null];
+                    $photoPath = !empty($_FILES['photo']['name']) ? store_uploaded_image($_FILES['photo'], 'profile', 480) : ($curMedia['photo_path'] ?? null);
+                    $coverPath = !empty($_FILES['cover']['name']) ? store_uploaded_image($_FILES['cover'], 'profile', 1600) : ($curMedia['cover_path'] ?? null);
                     $resAvail = (string)($_POST['research_availability'] ?? 'limited');
                     if (!in_array($resAvail, ['accepting', 'limited', 'not_accepting'], true)) {
                         $resAvail = 'limited';
                     }
-                    db()->prepare('UPDATE faculty_profiles SET bio=?,department=?,designation=?,qualifications=?,office_hours=?,contact_preferences=?,research_availability=?,website_url=?,linkedin_url=?,github_url=?,x_url=?,facebook_url=? WHERE user_id=?')
+                    $contactVis = (string)($_POST['contact_visibility'] ?? 'connections_only');
+                    if (!in_array($contactVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+                        $contactVis = 'connections_only';
+                    }
+                    $postsVis = (string)($_POST['posts_visibility'] ?? 'signed_in_users');
+                    if (!in_array($postsVis, ['signed_in_users', 'connections_only', 'only_me'], true)) {
+                        $postsVis = 'signed_in_users';
+                    }
+                    $phoneVal = txt('phone', 40, false) ?: null;
+                    db()->prepare('INSERT INTO faculty_profiles(user_id,photo_path,cover_path,bio,department,designation,qualifications,office_hours,contact_preferences,research_availability,phone,website_url,linkedin_url,github_url,x_url,facebook_url,contact_visibility,posts_visibility)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT (user_id) DO UPDATE SET
+                            photo_path=EXCLUDED.photo_path,
+                            cover_path=EXCLUDED.cover_path,
+                            bio=EXCLUDED.bio,
+                            department=EXCLUDED.department,
+                            designation=EXCLUDED.designation,
+                            qualifications=EXCLUDED.qualifications,
+                            office_hours=EXCLUDED.office_hours,
+                            contact_preferences=EXCLUDED.contact_preferences,
+                            research_availability=EXCLUDED.research_availability,
+                            phone=EXCLUDED.phone,
+                            website_url=EXCLUDED.website_url,
+                            linkedin_url=EXCLUDED.linkedin_url,
+                            github_url=EXCLUDED.github_url,
+                            x_url=EXCLUDED.x_url,
+                            facebook_url=EXCLUDED.facebook_url,
+                            contact_visibility=EXCLUDED.contact_visibility,
+                            posts_visibility=EXCLUDED.posts_visibility')
                         ->execute([
+                            $u['id'],
+                            $photoPath,
+                            $coverPath,
                             $bio ?: null,
                             $dept ?: null,
                             txt('designation', 160, false) ?: null,
@@ -261,12 +304,14 @@ function handle_action(string $p): void {
                             txt('office_hours', 500, false) ?: null,
                             txt('contact_preferences', 500, false) ?: null,
                             $resAvail,
+                            $phoneVal,
                             $websiteUrl,
                             $linkedinUrl,
                             $githubUrl,
                             $xUrl,
                             $facebookUrl,
-                            $u['id'],
+                            $contactVis,
+                            $postsVis,
                         ]);
                 }
             }

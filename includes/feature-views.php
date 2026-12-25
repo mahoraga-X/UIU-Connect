@@ -305,9 +305,11 @@ function feature_view(string $p, ?array $u): bool {
                 OR (? = 1 AND p.visibility IN ('signed_in_users', 'connections_only'))
                 OR (? = 0 AND (
                   (u.role <> 'alumni' OR COALESCE(ap.posts_visibility, 'signed_in_users') <> 'only_me')
+                  AND (u.role <> 'faculty' OR COALESCE(fp.posts_visibility, 'signed_in_users') <> 'only_me')
                   AND (
-                    u.role <> 'alumni'
-                    OR COALESCE(ap.posts_visibility, 'signed_in_users') = 'signed_in_users'
+                    u.role NOT IN ('alumni', 'faculty')
+                    OR (u.role = 'alumni' AND COALESCE(ap.posts_visibility, 'signed_in_users') = 'signed_in_users')
+                    OR (u.role = 'faculty' AND COALESCE(fp.posts_visibility, 'signed_in_users') = 'signed_in_users')
                     OR EXISTS(
                       SELECT 1 FROM connections cx
                       WHERE cx.user_low_id = LEAST(CAST(? AS BIGINT), p.user_id)
@@ -430,6 +432,7 @@ function feature_view(string $p, ?array $u): bool {
                     OR (? = 0 AND (
                       p.visibility IN ('signed_in_users', 'connections_only')
                       AND (u.role <> 'alumni' OR COALESCE(ap.posts_visibility, 'signed_in_users') <> 'only_me')
+                      AND (u.role <> 'faculty' OR COALESCE(fp.posts_visibility, 'signed_in_users') <> 'only_me')
                       AND (
                         u.role = 'admin'
                         OR EXISTS(
@@ -1212,6 +1215,11 @@ function feature_view(string $p, ?array $u): bool {
         if ($targetRole === 'alumni') {
             require_once __DIR__ . '/alumni-profile-view.php';
             render_alumni_profile($u, $targetId);
+            return true;
+        }
+        if ($targetRole === 'faculty') {
+            require_once __DIR__ . '/faculty-profile-view.php';
+            render_faculty_profile($u, $targetId);
             return true;
         }
         require_once __DIR__ . '/harvard-cv.php';
@@ -2649,6 +2657,7 @@ function feature_view(string $p, ?array $u): bool {
         require_once __DIR__ . '/harvard-cv.php';
         require_once __DIR__ . '/connection-service.php';
         ensure_alumni_profile_columns(db());
+        ensure_faculty_profile_columns(db());
         $uid = (int)$u['id'];
         $data = load_portfolio_data($uid);
         $owner = $data['user'];
@@ -2778,6 +2787,21 @@ function feature_view(string $p, ?array $u): bool {
                     <option value="not_accepting" <?= ($prof['research_availability'] ?? '') === 'not_accepting' ? 'selected' : '' ?>>Not Currently Accepting</option>
                   </select>
                 </label>
+                <label>Who can view my email &amp; phone
+                  <select name="contact_visibility">
+                    <option value="signed_in_users" <?= ($prof['contact_visibility'] ?? '') === 'signed_in_users' ? 'selected' : '' ?>>Signed-in university members</option>
+                    <option value="connections_only" <?= ($prof['contact_visibility'] ?? 'connections_only') === 'connections_only' ? 'selected' : '' ?>>Connected people only</option>
+                    <option value="only_me" <?= ($prof['contact_visibility'] ?? '') === 'only_me' ? 'selected' : '' ?>>Only me (Private)</option>
+                  </select>
+                </label>
+                <label>Profile posts visibility
+                  <select name="posts_visibility">
+                    <option value="signed_in_users" <?= ($prof['posts_visibility'] ?? 'signed_in_users') === 'signed_in_users' ? 'selected' : '' ?>>Follow per-post audience</option>
+                    <option value="connections_only" <?= ($prof['posts_visibility'] ?? '') === 'connections_only' ? 'selected' : '' ?>>Connections only</option>
+                    <option value="only_me" <?= ($prof['posts_visibility'] ?? '') === 'only_me' ? 'selected' : '' ?>>Only me (Private)</option>
+                  </select>
+                </label>
+                <?= field('Phone (contact number)', 'phone', (string)($prof['phone'] ?? ''), 'text', 'maxlength="40" placeholder="+880 1XXX-XXXXXX"') ?>
               <?php endif; ?>
 
               <button class="button">Save Privacy Settings</button>
