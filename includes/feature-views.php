@@ -550,36 +550,85 @@ function feature_view(string $p, ?array $u): bool {
 
           <section class="feed-main">
             <?php if ($u['status'] === 'active'): ?>
-              <section class="panel composer-card">
-                <form method="post" enctype="multipart/form-data" action="<?= url('feed') ?>">
-                  <?= csrf() ?>
-                  <div class="composer-top">
-                    <span class="avatar md"><?= e(mb_strtoupper(mb_substr($u['name'], 0, 1))) ?></span>
-                    <textarea name="content" maxlength="4000" placeholder="Share a project milestone, technical insight, research update, or question with your campus network..."></textarea>
-                  </div>
-                  <div class="composer-bar">
-                    <div class="composer-inputs">
-                      <select name="post_type" aria-label="Post category">
-                        <option value="general">General update</option>
-                        <option value="project_update">Project update</option>
-                        <option value="achievement">Milestone / Achievement</option>
-                        <option value="question">Question</option>
-                        <option value="opportunity">Opportunity</option>
-                      </select>
-                      <select name="visibility" aria-label="Post privacy">
-                        <option value="signed_in_users">🌐 Public</option>
-                        <option value="connections_only">👥 Connections</option>
-                        <option value="limited">🔒 Only me</option>
-                      </select>
-                      <label class="file-chip">
-                        <span>Attach image</span>
-                        <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
-                      </label>
-                    </div>
-                    <button class="button small">Publish post</button>
-                  </div>
-                </form>
-              </section>
+              
+<section class="panel composer-card feed-composer">
+  <form method="post" enctype="multipart/form-data" action="<?= url('feed') ?>">
+    <?= csrf() ?>
+
+    <!-- Composer heading -->
+    <div class="feed-composer-heading">
+      <span class="avatar md">
+        <?= e(mb_strtoupper(mb_substr($u['name'], 0, 1))) ?>
+      </span>
+
+      <div class="feed-composer-heading-text">
+        <h3>Create a post</h3>
+        <p>Share something with your campus community.</p>
+      </div>
+    </div>
+
+    <!-- Post content -->
+    <div class="feed-composer-editor">
+      <textarea
+        name="content"
+        maxlength="4000"
+        placeholder="Share a project milestone, technical insight, research update, or question..."
+        aria-label="Write your post"
+      ></textarea>
+    </div>
+
+    <!-- Post settings -->
+    <div class="feed-composer-settings">
+      <div class="feed-composer-field">
+        <label for="feed-post-type">Post category</label>
+        <select id="feed-post-type" name="post_type" aria-label="Post category">
+          <option value="general">General update</option>
+          <option value="project_update">Project update</option>
+          <option value="achievement">Milestone / Achievement</option>
+          <option value="question">Question</option>
+          <option value="opportunity">Opportunity</option>
+        </select>
+      </div>
+
+      <div class="feed-composer-field">
+        <label for="feed-post-visibility">Who can see this?</label>
+        <select id="feed-post-visibility" name="visibility" aria-label="Post privacy">
+          <option value="signed_in_users">🌐 Public</option>
+          <option value="connections_only">👥 Connections</option>
+          <option value="limited">🔒 Only me</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Image upload -->
+    <div class="feed-composer-upload">
+      <label class="feed-upload-label" for="feed-post-image">
+        <span class="feed-upload-icon">＋</span>
+        <span>
+          <strong>Add an image</strong>
+          <small>JPG, PNG or WebP · Optional</small>
+        </span>
+      </label>
+
+      <input
+        type="file"
+        id="feed-post-image"
+        name="image"
+        accept="image/jpeg,image/png,image/webp"
+      >
+    </div>
+
+    <!-- Publish action -->
+    <div class="feed-composer-footer">
+      <p>Your post will appear in the community feed.</p>
+      <button type="submit" class="button feed-publish-button">
+        Publish post <span aria-hidden="true">→</span>
+      </button>
+    </div>
+
+  </form>
+</section>
+
             <?php else: ?>
               <section class="panel">
                 <p class="form-note">Your account is currently read-only until verified. <a class="text-link" href="<?= url('verify') ?>">Check verification status</a>.</p>
